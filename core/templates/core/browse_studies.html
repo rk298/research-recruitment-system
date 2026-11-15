@@ -1,0 +1,77 @@
+{% extends "core/base.html" %}
+{% block title %}Browse studies{% endblock %}
+{% block content %}
+<h2>Open studies</h2>
+<p class="muted">You must give consent for a study before you can apply to it.</p>
+<div id="list">Loading…</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let consents = {};   // study_id -> consent record
+
+async function load() {
+  const [cOk, , cData] = await api('/api/consents/');
+  consents = {};
+  if (cOk) (cData.results || cData).forEach(c => { consents[c.study] = c; });
+
+  const [ok, status, data] = await api('/api/studies/');
+  const list = document.getElementById('list');
+  if (!ok) { list.textContent = errorText(status, data); return; }
+
+  const studies = (data.results || data).filter(s => s.status === 'open');
+  if (!studies.length) { list.innerHTML = '<p class="muted">No open studies right now.</p>'; return; }
+  list.innerHTML = studies.map(card).join('');
+}
+
+function card(s) {
+  const consent = consents[s.study_id];
+  const hasConsent = consent && consent.is_active;
+  const criteria = (s.eligibility_criteria || []);
+
+  const questions = criteria.map((c, i) => `
+      <label>${escapeHtml(c.question)}
+        <input data-study="${s.study_id}" data-q="${escapeHtml(c.question)}"
+               class="answer-${s.study_id}" placeholder="your answer">
+      </label>`).join('');
+
+  return `<div class="card">
+    <h3>${escapeHtml(s.title)} <span class="pill">${s.total_participants} needed</span></h3>
+    <p>${escapeHtml(s.description)}</p>
+    <p class="muted">Targets: ${Object.entries(s.experience_target || {})
+        .map(([k, v]) => k + ' ' + v).join(', ')}</p>
+    ${hasConsent
+      ? `${questions}<button onclick="apply(${s.study_id})">Apply</button>`
+      : `<p class="muted">Consent not given yet.</p>
+         <button class="secondary" onclick="giveConsent(${s.study_id})">Give consent</button>`}
+  </div>`;
+}
+
+function escapeHtml(t) {
+  return String(t == null ? '' : t).replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function giveConsent(studyId) {
+  const [ok, status, data] = await api('/api/consents/', 'POST', { study: studyId });
+  if (!ok) { show(errorText(status, data), 'err'); return; }
+  show('Consent given. You can now apply.', 'ok');
+  load();
+}
+
+async function apply(studyId) {
+  const answers = {};
+  document.querySelectorAll('.answer-' + studyId).forEach(input => {
+    answers[input.dataset.q] = input.value;
+  });
+  const [ok, status, data] = await api('/api/applications/', 'POST', {
+    study: studyId, eligibility_answers: answers,
+  });
+  if (status === 409) { show('You have already applied to this study.', 'err'); return; }
+  if (!ok) { show(errorText(status, data), 'err'); return; }
+  show('Application submitted.', 'ok');
+}
+
+load();
+</script>
+{% endblock %}
