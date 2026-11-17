@@ -1,5 +1,32 @@
 from django.db import models
-from django.contrib.auth.models import User
+from django.conf import settings
+
+# Custom User model
+from django.contrib.auth.models import AbstractUser
+
+class CustomUser(AbstractUser):
+    class Role(models.TextChoices):
+        RESEARCHER = 'researcher', 'Researcher'
+        PARTICIPANT = 'participant', 'Participant'
+        ADMIN = 'admin', 'Admin'
+
+    role = models.CharField(
+        max_length=20,
+        choices=Role.choices,
+        default=Role.PARTICIPANT,
+    )
+
+    is_approved = models.BooleanField(
+        default=False,
+        help_text="Required for researchers to be approved by an admin before they can create studies.")
+
+    class Meta:
+        swappable = 'AUTH_USER_MODEL'
+        verbose_name = 'CustomUser'
+        verbose_name_plural = 'CustomUsers'
+
+    def __str__(self):
+        return f"{self.username} ({self.role})"
 
 #STUDY MODEL
 #Represent a research study created by a researcher.
@@ -14,7 +41,7 @@ class Study(models.Model):
 
     study_id = models.AutoField(primary_key=True)
     # Foreign key conecting the study to the researcher (user) who created it
-    researcher = models.ForeignKey(User, on_delete=models.CASCADE, related_name='studies') 
+    researcher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='studies') 
     title = models.CharField(max_length=255)
     description = models.TextField()
     # JSON field to store the eligibility criteria for the study, which can include questions and required answers
