@@ -7,6 +7,7 @@ import AvailabilityPage from './pages/AvailabilityPage';
 import ResearcherDashboard from './pages/ResearcherDashboard';
 import AdminApprovals from './pages/AdminApprovals';
 import ResetPassword from './pages/ResetPassword';
+import ForgotPassword from './pages/ForgotPassword';
 import Sessiontimeout from './components/SessionTimeout';
 import ParticipantDashboard from './pages/ParticipantDashboard';
 
@@ -28,7 +29,7 @@ export default function App() {
       <Sessiontimeout timeoutMinutes={15} />
       <Layout>
         <Routes>
-          <Route path="/" element={<Dashboard />} />
+          <Route path="/" element={<HomeDashboard />} />
           <Route path="/login" element={<Login />} />
           <Route path="/availability" element={<AvailabilityPage />} />
           <Route path="/admin-approvals" element={<AdminApprovals />} />

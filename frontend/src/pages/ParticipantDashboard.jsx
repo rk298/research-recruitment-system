@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 
 export default function ResearcherDashboard() {
     const [studies, setStudies] = useState([]);
-    const [application, setApplication] = useState([]);
+    const [applications, setApplications] = useState([]);
     const [message, setMessage] = useState('');
     const [error, setError] = useState('');
 
@@ -10,7 +10,7 @@ export default function ResearcherDashboard() {
 
     useEffect(() => {
         fetchStudies();
-        fetchAppliation();
+        fetchApplications();
     }, []);
 
     const fetchStudies = async () => {
@@ -29,9 +29,9 @@ export default function ResearcherDashboard() {
         }
     };
 
-    const fetchApplication = async () => {
+    const fetchApplications = async () => {
         try {
-            const response = await fetch('http://127.0.0.1:8000/api/studies/', {
+            const response = await fetch('http://127.0.0.1:8000/api/applications/', {
                 headers: {
                     'Authorization': `Bearer ${token}`
                 }
