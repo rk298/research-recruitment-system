@@ -51,6 +51,8 @@ class Study(models.Model):
     experience_target = models.JSONField(help_text="Breakdown of participants needed per level e.g. beginner, intermediate, expert")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
     created_at = models.DateTimeField(auto_now_add=True)
+    duration_minutes = models.PositiveIntegerField(null=True, blank=True, help_text="Estimated study duration in minutes")
+    reward_amount = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True, help_text="Participant reward amount")
 
     def __str__(self):
         return self.title

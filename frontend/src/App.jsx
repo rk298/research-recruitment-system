@@ -34,7 +34,7 @@ export default function App() {
           <Route path="/availability" element={<AvailabilityPage />} />
           <Route path="/admin-approvals" element={<AdminApprovals />} />
           <Route path="/register" element={<RegisterPage />} />
-          <Route path="/researcher-dashbaord" element={<ResearcherDashboard />} />
+          <Route path="/researcher-dashboard" element={<ResearcherDashboard />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/participant-dashboard" element={<ParticipantDashboard />} />

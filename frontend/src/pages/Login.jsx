@@ -21,13 +21,23 @@ export default function Login() {
             });
 
             const data = await response.json();
+            const userRole = (data.role || '').toLowerCase();
 
             if (response.ok) {
                 localStorage.setItem('token', data.token);
-                localStorage.setItem('role', data.role);
+                localStorage.setItem('role', userRole);
                 localStorage.setItem('username', username);
                 localStorage.setItem('is_approved', data.is_approved);
-                navigate('/');
+
+                if (userRole === 'researcher') {
+                    navigate('/researcher-dashboard');
+                } else if (userRole === 'participant') {
+                    navigate('/participant-dashboard');
+                } else if (userRole === 'admin') {
+                    navigate('/admin-approvals');
+                } else {
+                    navigate('/');
+                }
             } else {
                 setError(data.message || 'Login failed');
             }

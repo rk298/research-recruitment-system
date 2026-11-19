@@ -3,6 +3,9 @@ from django.contrib.auth import get_user_model, authenticate
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.authtoken.models import Token
+from rest_framework.authentication import TokenAuthentication, SessionAuthentication
+from rest_framework.permissions import IsAuthenticated
 from .models import Study, StudySession, Participant, Availability, Application, Allocation
 from .serializers import StudySerializer, StudySessionSerializer, ParticipantSerializer, AvailabilitySerializer, ApplicationSerializer, AllocationSerializer, RegisterSerializer
 
@@ -49,6 +52,11 @@ class ApproveResearcherView(generics.UpdateAPIView):
 class StudyViewSet(viewsets.ModelViewSet):
     queryset = Study.objects.all().order_by('-created_at')
     serializer_class = StudySerializer
+    authentication_classes = [TokenAuthentication, SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def perform_create(self, serializer):
+        serializer.save(researcher=self.request.user)
 
 class StudySessionViewSet(viewsets.ModelViewSet):
     queryset = StudySession.objects.all()
@@ -85,6 +93,8 @@ class RegisterView(APIView):
 
         #Create the user
         user = User.objects.create_user(username=username, email=email, password=password)
+        user.role = role
+        user.save()
 
         return Response({'message': 'User registered successfully!'}, status=status.HTTP_201_CREATED)
 
@@ -95,8 +105,14 @@ class LoginView(APIView):
 
         user = authenticate(username=username, password=password)
         if user is not None:
+            token, _= Token.objects.get_or_create(user=user)
             return Response (
-                {'message': 'Login successful!', 'username': user.username},
+                {'message': 'Login successful!',
+                 'token' : token.key,
+                'username': user.username,
+                'role': user.role,
+                'is_approved': user.is_approved,
+                },
                 status=status.HTTP_200_OK,
             )
         return Response(

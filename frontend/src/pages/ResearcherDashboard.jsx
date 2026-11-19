@@ -7,6 +7,10 @@ export default function ResearcherDashboard() {
     const [duration, setDuration] = useState('');
     const [reward, setReward] = useState('');
     const [message, setMessage] = useState('');
+    const [eligibilityCriteria, setEligibilityCriteria] = useState('');
+    const [totalParticipants, setTotalParticipants] = useState('');
+    const [experienceTarget, setExperienceTarget] = useState('');
+
     const [error, setError] = useState('');
 
     const token = localStorage.getItem('token');
@@ -18,7 +22,7 @@ export default function ResearcherDashboard() {
         try {
             const response = await fetch('http://127.0.0.1:8000/api/studies/', {
                 headers: {
-                    'Authorization': `Bearer ${token}`,
+                    'Authorization': `Token ${localStorage.getItem('token')}`,
                     'Content-Type': 'application/json',
                 }
             });
@@ -41,19 +45,25 @@ export default function ResearcherDashboard() {
         e.preventDefault();
         setMessage('');
         setError('');
+        setEligibilityCriteria('');
+        setTotalParticipants('');
+        setExperienceTarget('');
 
         try {
             const response = await fetch('http://127.0.0.1:8000/api/studies/', {
                 method: 'POST',
                 headers: {
-                    'Authorization': `Bearer ${token}`,
+                    'Authorization': `Token ${localStorage.getItem('token')}`,
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
                     title,
                     description,
                     duration_minutes: duration,
-                    reward_amount: reward
+                    reward_amount: reward,
+                    eligibility_criteria: eligibilityCriteria,
+                    total_participants: totalParticipants,
+                    experience_target: experienceTarget
                 })
             });
 
@@ -140,6 +150,39 @@ export default function ResearcherDashboard() {
                         className="w-full p-2 border rounded"
                         required
                     />
+                    
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Eligibility Criteria</label>
+                        <input
+                            type="text"
+                            value={eligibilityCriteria}
+                            onChange={(e) => setEligibilityCriteria(e.target.value)}
+                            className="w-full p-2 border rounded"
+                            required
+                        />
+                    </div>
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Total Participants</label>
+                        <input
+                            type="number"
+                            value={totalParticipants}
+                            onChange={(e) => setTotalParticipants(e.target.value)}
+                            className="w-full p-2 border rounded"
+                            required
+                        />
+                    </div>
+                </div>
+                <div className="mb-4">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Experience Target</label>
+                    <input
+                        type="text"
+                        value={experienceTarget}
+                        onChange={(e) => setExperienceTarget(e.target.value)}
+                        className="w-full p-2 border rounded"
+                        required
+                    />   
                 </div>
                 <button
                     type="submit"

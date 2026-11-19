@@ -29,8 +29,8 @@ export default function Layout({ children }) {
                             </Link>
                         )}
                         {role === 'researcher' && (
-                            <Link to="/availability" className="block px-4 py-2 rounded hover:bg-slate-700">
-                                Researcher <Dashboard></Dashboard>
+                            <Link to="/researcher-dashboard" className="block px-4 py-2 rounded hover:bg-slate-700">
+                                Researcher Dashboard
                             </Link>
                         )}
                         {role === 'admin' && (

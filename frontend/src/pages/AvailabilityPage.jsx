@@ -13,9 +13,9 @@ export default function AvailabilityPage() {
     //Fetch participant's current availabilities
     const fetchAvailabilities = async () => {
         try {
-            const response = await fetch(`http://127.0.0.1:8000/api/availability/`, {
+            const response = await fetch(`http://127.0.0.1:8000/api/availabilities/`, {
                 headers: {
-                    'Authorization': `Bearer ${token}`,
+                    'Authorization': `Token ${token}`,
                     'Content-Type': 'application/json',
                 }
             });
@@ -40,17 +40,17 @@ const handleSubmit = async (e) => {
     setError('');
 
     try {
-        const response = await fetch(`https://127.0.0.1:8000/api/availability/`, {
+        const response = await fetch(`http://127.0.0.1:8000/api/availabilities/`, {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${token}`,
+                'Authorization': `Token ${token}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                participant: participantId, //participant profile id
-                start_time: startTime,
-                end_time: endTime
-            })
+                participant: Number(participantId), //participant profile id
+                start_time: new Date(startTime).toISOString(),
+                end_time: new Date(endTime).toISOString(),
+            }),
 
         });
 
@@ -77,10 +77,10 @@ const handleDelete = async (id) => {
     setMessage('');
     setError('');
     try {
-        const response = await fetch(`http://127.0.0.1:8000/api/availability/${id}/`, {
+        const response = await fetch(`http://127.0.0.1:8000/api/availabilities/${id}/`, {
             method: 'DELETE',
             headers: {
-                'Authorization': `Bearer ${token}`
+                'Authorization': `Token ${token}`
             }
         });
 
@@ -121,7 +121,7 @@ return (
                     type="datetime-local"
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full p-2 order rounded"
+                    className="w-full p-2 border rounded"
                     required
                 />
             </div>
@@ -131,7 +131,7 @@ return (
                     type="datetime-local"
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full p-2 order rounded"
+                    className="w-full p-2 border rounded"
                     required
                 />
             </div>
