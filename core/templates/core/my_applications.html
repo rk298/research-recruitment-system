@@ -1,34 +1,3 @@
 {% extends "core/base.html" %}
 {% block title %}My applications{% endblock %}
-{% block content %}
-<h2>My applications</h2>
-<div id="list">Loading…</div>
-{% endblock %}
-
-{% block scripts %}
-<script>
-async function load() {
-  const [ok, status, data] = await api('/api/applications/');
-  const list = document.getElementById('list');
-  if (!ok) { list.textContent = errorText(status, data); return; }
-
-  const apps = (data.results || data);
-  if (!apps.length) {
-    list.innerHTML = '<p class="muted">You have not applied to any studies yet.</p>';
-    return;
-  }
-  list.innerHTML = apps.map(a => `
-    <div class="card">
-      <h3>${escapeHtml(a.study_title)} <span class="pill">${a.status}</span></h3>
-      <p class="muted">Applied ${new Date(a.applied_at).toLocaleDateString()}</p>
-      <p class="muted">Your answers: ${Object.entries(a.eligibility_answers || {})
-          .map(([q, ans]) => escapeHtml(q) + ' &rarr; ' + escapeHtml(ans)).join('<br>') || '—'}</p>
-    </div>`).join('');
-}
-function escapeHtml(t) {
-  return String(t == null ? '' : t).replace(/[&<>"']/g,
-    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-load();
-</script>
-{% endblock %}
+{% block page %}my-applications{% endblock %}
