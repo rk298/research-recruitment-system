@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { api, errorText } from '../api.js';
+import { api, errorText, useMessage } from '../api.js';
+import '../dev2.css';
 
 const EMPTY = {
   title: '', description: '', criteria: '',
@@ -16,7 +17,8 @@ function parseCriteria(text) {
   });
 }
 
-export default function CreateStudy({ show }) {
+export default function CreateStudy() {
+  const [msg, show] = useMessage();
   const [form, setForm] = useState(EMPTY);
 
   const set = (name) => (e) => {
@@ -65,6 +67,8 @@ export default function CreateStudy({ show }) {
   }
 
   return (
+    <div className="dev2">
+      <div className={'msg ' + msg.kind}>{msg.text}</div>
     <div className="card">
       <h2>Create a study</h2>
       <form id="studyForm" onSubmit={submit}>
@@ -101,6 +105,7 @@ export default function CreateStudy({ show }) {
 
         <button type="submit">Create study</button>
       </form>
+    </div>
     </div>
   );
 }

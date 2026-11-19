@@ -6,12 +6,14 @@ Everyone gets the password "password123". Safe to re-run; it clears its own rows
 import random
 from datetime import timedelta
 
-from django.contrib.auth.models import User
+from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from core.models import (Application, Availability, Consent, Participant, Study,
                          StudySession)
+
+User = get_user_model()
 
 PASSWORD = 'password123'
 LEVELS = ['beginner', 'intermediate', 'expert']
@@ -47,7 +49,8 @@ class Command(BaseCommand):
         # ---- researcher -------------------------------------------------
         researcher = User.objects.create_user(
             username='researcher1', password=PASSWORD,
-            first_name='Rita', last_name='Khan', email='researcher1@example.com')
+            first_name='Rita', last_name='Khan', email='researcher1@example.com',
+            role='researcher', is_approved=True)
 
         # ---- participants -----------------------------------------------
         participants = []
@@ -55,7 +58,8 @@ class Command(BaseCommand):
             name = f"{random.choice(FIRST)} {random.choice(LAST)}"
             username = f"participant{i + 1}"
             user = User.objects.create_user(
-                username=username, password=PASSWORD, email=f"{username}@example.com")
+                username=username, password=PASSWORD, email=f"{username}@example.com",
+                role='participant', is_approved=True)
             needs = random.choice(NEEDS)
             p = Participant.objects.create(
                 user=user,

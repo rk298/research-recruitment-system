@@ -1,5 +1,32 @@
 from django.db import models
-from django.contrib.auth.models import User
+from django.conf import settings
+
+# Custom User model
+from django.contrib.auth.models import AbstractUser
+
+class CustomUser(AbstractUser):
+    class Role(models.TextChoices):
+        RESEARCHER = 'researcher', 'Researcher'
+        PARTICIPANT = 'participant', 'Participant'
+        ADMIN = 'admin', 'Admin'
+
+    role = models.CharField(
+        max_length=20,
+        choices=Role.choices,
+        default=Role.PARTICIPANT,
+    )
+
+    is_approved = models.BooleanField(
+        default=False,
+        help_text="Required for researchers to be approved by an admin before they can create studies.")
+
+    class Meta:
+        swappable = 'AUTH_USER_MODEL'
+        verbose_name = 'CustomUser'
+        verbose_name_plural = 'CustomUsers'
+
+    def __str__(self):
+        return f"{self.username} ({self.role})"
 
 #STUDY MODEL
 #Represent a research study created by a researcher.
@@ -14,7 +41,7 @@ class Study(models.Model):
 
     study_id = models.AutoField(primary_key=True)
     # Foreign key conecting the study to the researcher (user) who created it
-    researcher = models.ForeignKey(User, on_delete=models.CASCADE, related_name='studies') 
+    researcher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='studies') 
     title = models.CharField(max_length=255)
     description = models.TextField()
     # JSON field to store the eligibility criteria for the study, which can include questions and required answers
@@ -24,6 +51,8 @@ class Study(models.Model):
     experience_target = models.JSONField(help_text="Breakdown of participants needed per level e.g. beginner, intermediate, expert")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
     created_at = models.DateTimeField(auto_now_add=True)
+    duration_minutes = models.PositiveIntegerField(null=True, blank=True, help_text="Estimated study duration in minutes")
+    reward_amount = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True, help_text="Participant reward amount")
 
     def __str__(self):
         return self.title
@@ -53,7 +82,7 @@ class Participant(models.Model):
     participant_id = models.AutoField(primary_key=True)
     # Links the participant profile to a login account, so "my applications" and
     # consent can be tied to whoever is signed in. Null for seeded/demo rows.
-    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='participant',
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='participant',
                                 null=True, blank=True)
     name = models.CharField(max_length=255)
     email = models.EmailField(unique=True)

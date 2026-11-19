@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api, errorText } from '../api.js';
+import { api, errorText, useMessage } from '../api.js';
+import '../dev2.css';
 
-export default function Consent({ show }) {
+export default function Consent() {
+  const [msg, show] = useMessage();
   const [studies, setStudies] = useState(null);   // null = still loading
   const [error, setError] = useState('');
   const [consents, setConsents] = useState({});   // study_id -> consent record
@@ -54,11 +56,12 @@ export default function Consent({ show }) {
   });
 
   return (
-    <>
+    <div className="dev2">
+      <div className={'msg ' + msg.kind}>{msg.text}</div>
       <h2>Consent</h2>
       <p className="muted">Giving consent lets you apply to a study. Withdrawing it also withdraws
         any application you have made to that study.</p>
       <div id="list">{list}</div>
-    </>
+    </div>
   );
 }

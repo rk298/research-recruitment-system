@@ -1,8 +1,43 @@
 from rest_framework import serializers
+from django.contrib.auth import get_user_model, authenticate
+from django.utils import timezone
 from .models import Study, StudySession, Participant, Availability, Application, Allocation, Consent
 
 LEVELS = [c[0] for c in Participant.LEVEL_CHOICES]
 
+User = get_user_model()
+
+class RegisterSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=8)
+    
+    class Meta:
+        model = User
+        fields = ('id', 'username', 'email', 'password', 'role')
+
+    def create(self, validated_data):
+        role = validated_data.get('role', User.Role.PARTICIPANT)
+        is_approved = True if role == User.Role.PARTICIPANT else False
+
+        user = User.objects.create_user(
+            username=validated_data['username'],
+            email=validated_data.get('email', ''),
+            password=validated_data['password'],
+            role=role,
+            is_approved=is_approved
+        )
+        return user
+
+class LoginSerializer(serializers.Serializer):
+    username = serializers.CharField()
+    password = serializers.CharField(write_only=True)
+
+    def validate(self, data):
+        user = authenticate(**data)
+        if user and user.is_active:
+            if user.role == User.Role.RESEARCHER and not user.is_approved:
+                raise serializers.ValidationError("Your researcher account is pending approval by an admin.")
+            return {'user': user}
+        raise serializers.ValidationError("Invalid credentials.")
 
 class StudySerializer(serializers.ModelSerializer):
     class Meta:
@@ -82,8 +117,37 @@ class AvailabilitySerializer(serializers.ModelSerializer):
     def validate(self, data):
         start = data.get('start_time', getattr(self.instance, 'start_time', None))
         end = data.get('end_time', getattr(self.instance, 'end_time', None))
+        now = timezone.now()
+
         if start and end and end <= start:
             raise serializers.ValidationError({'end_time': "Must be after start_time."})
+
+        #past date check
+        if start and start < now:
+            raise serializers.ValidationError({"start_time": "Start time cannot be in the past."})
+
+        #chronological order check
+        if end and end <= now:
+            raise serializers.ValidationError({"end_time": "End time cannot be in the past."})
+
+        participant = data.get('participant', getattr(self.instance, 'participant', None))
+        request = self.context.get('request')
+        if request is not None and getattr(request.user, 'participant', None) is not None:
+            participant = request.user.participant
+
+        #Overlapping availability check
+        overlapping = Availability.objects.filter(
+            participant=participant,
+            start_time__lt=end,
+            end_time__gt=start
+        )
+
+        if self.instance:
+            overlapping = overlapping.exclude(pk=self.instance.pk)
+
+        if overlapping.exists():
+            raise serializers.ValidationError("This availability overlaps with an existing availability.")
+
         return data
 
 

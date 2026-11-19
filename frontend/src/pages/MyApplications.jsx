@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { api, errorText } from '../api.js';
+import { api, errorText, useMessage } from '../api.js';
+import '../dev2.css';
 
 export default function MyApplications() {
+  const [msg, show] = useMessage();
   const [apps, setApps] = useState(null);   // null = still loading
   const [error, setError] = useState('');
 
@@ -32,9 +34,10 @@ export default function MyApplications() {
   });
 
   return (
-    <>
+    <div className="dev2">
+      <div className={'msg ' + msg.kind}>{msg.text}</div>
       <h2>My applications</h2>
       <div id="list">{list}</div>
-    </>
+    </div>
   );
 }

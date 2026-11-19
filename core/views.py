@@ -1,18 +1,20 @@
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth import authenticate, get_user_model
 from django.db.models import Q
-from django.shortcuts import render
 from django.utils import timezone
-from rest_framework import status, viewsets
+from rest_framework import generics, permissions, status, viewsets
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
+from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from .models import (Allocation, Application, Availability, Consent, Participant,
                      Study, StudySession)
 from .serializers import (AllocationSerializer, ApplicationSerializer,
                           AvailabilitySerializer, ConsentSerializer,
-                          ParticipantSerializer, StudySerializer,
+                          ParticipantSerializer, RegisterSerializer, StudySerializer,
                           StudySessionSerializer)
 
 NOT_OWNER = "You do not own this record."
@@ -30,10 +32,51 @@ def require_participant(request):
     return p
 
 
+User = get_user_model()
+
+class IsAdminUserRole(permissions.BasePermission):
+    """
+    Custom permission to only allow users with the 'admin' role to access certain views.
+    """
+    def has_permission(self, request, view):
+        return request.user.is_authenticated and request.user.role == 'admin' and request.user.role == User.Role.ADMIN
+
+class PendingResearchersListview(generics.ListAPIView):
+    """
+    API view to list all researchers with is_approved=False.
+    Only accessible by users with the 'admin' role.
+    """
+    permission_classes = [IsAdminUserRole]
+    serializer_class = RegisterSerializer
+
+    def get_queryset(self):
+        return User.objects.filter(role=User.Role.RESEARCHER, is_approved=False)
+
+class ApproveResearcherView(generics.UpdateAPIView):
+    """
+    API view to approve a researcher by setting is_approved=True.
+    Only accessible by users with the 'admin' role.
+    """
+    permission_classes = [IsAdminUserRole]
+    queryset = User.objects.filter(role=User.Role.RESEARCHER)
+    lookup_field = 'id'
+
+    def patch(self, request, *args, **kwargs):
+        researcher = User.objects.get(id=id, role=User.Role.RESEARCHER)
+        researcher.is_approved = True
+        researcher.save()
+        return Response(
+            {"message": f"Researcher {researcher.username} has been approved successfully."}, 
+            status=status.HTTP_200_OK
+        )
+       
+
+
 class StudyViewSet(viewsets.ModelViewSet):
     """Researchers manage their own studies; everyone can browse open ones."""
     queryset = Study.objects.all().order_by('-created_at')
     serializer_class = StudySerializer
+    authentication_classes = [TokenAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
@@ -113,19 +156,30 @@ class AvailabilityViewSet(viewsets.ModelViewSet):
     serializer_class = AvailabilitySerializer
     permission_classes = [IsAuthenticated]
 
+    # Accounts linked to a Participant profile only see/change their own slots.
+    # Accounts without a linked profile (e.g. registered via /api/register/) keep the
+    # original behaviour where the page sends the participant id itself.
     def get_queryset(self):
-        return Availability.objects.filter(participant__user=self.request.user)
+        if participant_of(self.request) is not None:
+            return Availability.objects.filter(participant__user=self.request.user)
+        return Availability.objects.all()
 
     def perform_create(self, serializer):
-        serializer.save(participant=require_participant(self.request))
+        p = participant_of(self.request)
+        if p is not None:
+            serializer.save(participant=p)
+        else:
+            serializer.save()
 
     def perform_update(self, serializer):
-        if serializer.instance.participant.user != self.request.user:
+        owner = serializer.instance.participant.user
+        if owner is not None and owner != self.request.user:
             raise PermissionDenied(NOT_OWNER)
         serializer.save()
 
     def perform_destroy(self, instance):
-        if instance.participant.user != self.request.user:
+        owner = instance.participant.user
+        if owner is not None and owner != self.request.user:
             raise PermissionDenied(NOT_OWNER)
         instance.delete()
 
@@ -255,23 +309,43 @@ class AllocationViewSet(viewsets.ModelViewSet):
         instance.delete()
 
 
-# ---------------------------------------------------------------- front end pages
+class RegisterView(APIView):
+    def post(self, request):
+        username = request.data.get('username')
+        email = request.data.get('email', '')
+        password = request.data.get('password')
+        role = request.data.get('role', 'participant')
 
-@login_required
-def create_study_page(request):
-    return render(request, 'core/create_study.html')
+        if not username or not password:
+            return Response({'error': 'Username and password are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        if User.objects.filter(username=username).exists():
+            return Response({'error': 'Username already exists.'}, status=status.HTTP_400_BAD_REQUEST)
 
-@login_required
-def browse_studies_page(request):
-    return render(request, 'core/browse_studies.html')
+        #Create the user
+        user = User.objects.create_user(username=username, email=email, password=password)
+        user.role = role
+        user.save()
 
+        return Response({'message': 'User registered successfully!'}, status=status.HTTP_201_CREATED)
 
-@login_required
-def my_applications_page(request):
-    return render(request, 'core/my_applications.html')
+class LoginView(APIView):
+    def post(self, request):
+        username = request.data.get('username')
+        password = request.data.get('password')
 
-
-@login_required
-def consent_page(request):
-    return render(request, 'core/consent.html')
+        user = authenticate(username=username, password=password)
+        if user is not None:
+            token, _= Token.objects.get_or_create(user=user)
+            return Response (
+                {'message': 'Login successful!',
+                 'token' : token.key,
+                'username': user.username,
+                'role': user.role,
+                'is_approved': user.is_approved,
+                },
+                status=status.HTTP_200_OK,
+            )
+        return Response(
+            {'error': 'Invalid credentials'}, status=status.HTTP_400_BAD_REQUEST
+        )

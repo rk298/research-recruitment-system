@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api, errorText } from '../api.js';
+import { api, errorText, useMessage } from '../api.js';
+import '../dev2.css';
 
-export default function BrowseStudies({ show }) {
+export default function BrowseStudies() {
+  const [msg, show] = useMessage();
   const [studies, setStudies] = useState(null);   // null = still loading
   const [error, setError] = useState('');
   const [consents, setConsents] = useState({});   // study_id -> consent record
@@ -80,10 +82,11 @@ export default function BrowseStudies({ show }) {
   });
 
   return (
-    <>
+    <div className="dev2">
+      <div className={'msg ' + msg.kind}>{msg.text}</div>
       <h2>Open studies</h2>
       <p className="muted">You must give consent for a study before you can apply to it.</p>
       <div id="list">{list}</div>
-    </>
+    </div>
   );
 }

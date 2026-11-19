@@ -1,8 +1,10 @@
-from django.contrib.auth.models import User
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 from datetime import timedelta
 from core.models import Application, Consent, Participant, Study, StudySession
+
+User = get_user_model()
 
 
 class Rules(TestCase):
@@ -122,9 +124,12 @@ class Rules(TestCase):
         }, content_type='application/json')
         self.assertEqual(r.status_code, 400)
 
-    def test_12_pages_require_login(self):
-        for url in ('/', '/studies/new/', '/my-applications/', '/consent/'):
-            self.assertEqual(self.client.get(url).status_code, 302)
-        self.client.login(username='part', password='p')
-        for url in ('/', '/studies/new/', '/my-applications/', '/consent/'):
-            self.assertEqual(self.client.get(url).status_code, 200, url)
+    def test_12_token_login_gives_api_access(self):
+        # The pages now live in the React app, which logs in through /api/login/
+        # and sends "Authorization: Token <key>" on every API call.
+        r = self.client.post('/api/login/', {'username': 'part', 'password': 'p'},
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        token = r.json()['token']
+        r = self.client.get('/api/applications/', HTTP_AUTHORIZATION=f'Token {token}')
+        self.assertEqual(r.status_code, 200)
