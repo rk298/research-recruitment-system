@@ -1,4 +1,5 @@
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404
+from django.core.cache import cache
 from django.contrib.auth import get_user_model, authenticate
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.response import Response
@@ -10,6 +11,9 @@ from .models import Study, StudySession, Participant, Availability, Application,
 from .serializers import StudySerializer, StudySessionSerializer, ParticipantSerializer, AvailabilitySerializer, ApplicationSerializer, AllocationSerializer, RegisterSerializer
 
 User = get_user_model()
+
+MAX_FAILED_aTTEMPTS = 5
+LOCKOUT_SECONDS = 900
 
 class IsAdminUserRole(permissions.BasePermission):
     """
@@ -39,7 +43,8 @@ class ApproveResearcherView(generics.UpdateAPIView):
     lookup_field = 'id'
 
     def patch(self, request, *args, **kwargs):
-        researcher = User.objects.get(id=id, role=User.Role.RESEARCHER)
+        researcher_id = kwargs.get('id')
+        researcher = get_object_or_404(id=researcher_id, role=User.Role.RESEARCHER)
         researcher.is_approved = True
         researcher.save()
         return Response(
@@ -47,8 +52,6 @@ class ApproveResearcherView(generics.UpdateAPIView):
             status=status.HTTP_200_OK
         )
        
-
-
 class StudyViewSet(viewsets.ModelViewSet):
     queryset = Study.objects.all().order_by('-created_at')
     serializer_class = StudySerializer
@@ -100,11 +103,22 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     def post(self, request):
-        username = request.data.get('username')
-        password = request.data.get('password')
+        username = (request.data.get('username') or '').strip()
+        password = request.data.get('password') or ''
+
+        lock_key = f"login_lock:{username.lower()}"
+        attempts_key = f"login_attempts:{username.lower()}"
+
+        if username and cache.get(lock_key):
+            return Response(
+                {'error': 'Account temporarily locked due to too many failed login attempts. Try again later.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
 
         user = authenticate(username=username, password=password)
         if user is not None:
+            cache.delete(attempts_key)
+            cache.delete(lock_key)
             token, _= Token.objects.get_or_create(user=user)
             return Response (
                 {'message': 'Login successful!',
@@ -115,6 +129,17 @@ class LoginView(APIView):
                 },
                 status=status.HTTP_200_OK,
             )
+
+        attempts = cache.get(attempts_key, 0) + 1
+        if attempts >= MAX_FAILED_aTTEMPTS:
+            cache.set(lock_key, True, timeout=LOCKOUT_SECONDS)
+            cache.delete(attempts_key)
+            return Response(
+                {'error': 'Too many failed login attempts. Account locked for 15 minutes.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        cache.set(attempts_key, attempts, timeout=LOCKOUT_SECONDS)
         return Response(
-            {'error': 'Invalid credentials'}, status=status.HTTP_400_BAD_REQUEST
+            {'error': 'Invalid credentials'},
+            status=status.HTTP_400_BAD_REQUEST
         )
