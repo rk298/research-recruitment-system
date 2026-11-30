@@ -132,6 +132,26 @@ p {
   color: var(--text-muted);
 }
 
+.banner {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+
+.banner.good {
+  background: var(--good-bg);
+  border-color: #7da87d;
+  color: var(--text);
+}
+
+.banner.bad {
+  background: var(--bad-bg);
+  border-color: #c28888;
+  color: var(--text);
+}
+
 .stats {
   display: flex;
   flex-wrap: wrap;

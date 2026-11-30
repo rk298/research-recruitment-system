@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 
+const API_BASE = 'http://127.0.0.1:8000/api';
+
 export default function RegisterPage() {
     const [username, setUsername] = useState('');
     const [email, setEmail] = useState('');
@@ -47,69 +49,104 @@ export default function RegisterPage() {
             setError('Connection error during registration.');
         }
     };
+    
     return (
-        <div className="max-w-md mx-auto mt-16 bg-white p-8 rounded-lg shadow border">
-            <h2 className="text-2xl font-bold mb-6 text-gray-800 text-center">Create an Account</h2>
-
-            {message && <div className="mb-4 p-3 bg-green-100 text-green-700 rounded text-sm">{message}</div>}
-            {error && <div className="mb-4 p-3 bg-red-100 text-red-700 rounded text-sm">{error}</div>}
-
-            <form onSubmit={handleRegister} className="space-y-4">
-                <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Username</label>
-                    <input 
-                        type="text"
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        className="w-full p-2 border rounded"
-                        required
-                    />
-                </div>
-                <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Email Address</label>
-                    <input 
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className="w-full p-2 border rounded"
-                        required
-                    />
-                </div>
-                <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-                    <input 
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="w-full p-2 border rounded"
-                        required
-                    />
-                </div>
-                <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Account Role</label>
-                    <select
-                        value={role}
-                        onChange={(e) => setRole(e.target.value)}
-                        className="w-full p-2 border rounded bg-white"
-                    >
-                        <option value="participant">Participant</option>
-                        <option value="researcher">Researcher</option>
-                    </select>
-                </div>
-                <button
-                    type="submit"
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded text-sm transition font-medium"
-                >
-                    Register
-                </button>
-            </form>
-
-            <p className="mt-4 text-center text-sm text-gray-600">
-                Already have an account?{' '}
-                <Link to="/login" className="text-blue-600 hover:underline">
-                    Log in here
-                </Link>
-            </p>
+    <div>
+      <header className="app-header">
+        <div>
+          <h1>Research Participant App</h1>
+          <p>Create an account – register as a participant or researcher.</p>
         </div>
-    );
+      </header>
+
+      <main className="app-main">
+        <h2>Create an account</h2>
+
+        {message && (
+          <div className="banner good" role="status">
+            {message}
+          </div>
+        )}
+        {error && (
+          <div className="banner bad" role="alert">
+            {error}
+          </div>
+        )}
+
+        <div className="box" style={{ maxWidth: '520px' }}>
+          <h3>Account registration</h3>
+          <p className="small-note">
+            Complete the details below. Researcher accounts may require admin approval before full access.
+          </p>
+
+          <form onSubmit={handleRegister}>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="registerUsername">Username</label>
+                <input
+                  id="registerUsername"
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="registerEmail">Email address</label>
+                <input
+                  id="registerEmail"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="registerPassword">Password</label>
+                <input
+                  id="registerPassword"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="registerRole">Account role</label>
+                <select
+                  id="registerRole"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                >
+                  <option value="participant">Participant</option>
+                  <option value="researcher">Researcher</option>
+                </select>
+              </div>
+            </div>
+
+            <button className="btn primary" type="submit">
+              Register
+            </button>
+          </form>
+
+          <p className="small-note" style={{ marginTop: '14px' }}>
+            Already have an account? <Link to="/login">Log in here</Link>
+          </p>
+        </div>
+      </main>
+
+      <footer className="app-footer">
+        Research recruitment portal – account registration.
+      </footer>
+    </div>
+  );
 }

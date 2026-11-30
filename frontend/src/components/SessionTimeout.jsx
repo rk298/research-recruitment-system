@@ -6,6 +6,8 @@ export default function Sessiontimeout({ timeoutMinutes = 15 }) {
     const timeoutRef = useRef(null);
 
     const logoutUser = () => {
+
+        const hadSession = Boolean(localStorage.getItem('token'));
         //clear tokens and user session data
         localStorage.removeItem('token');
         localStorage.removeItem('role');
@@ -13,8 +15,10 @@ export default function Sessiontimeout({ timeoutMinutes = 15 }) {
         localStorage.removeItem('is_approved');
 
         //Redirect to login with alert message
-        alert('Your session has expired due to inactivity. Please log in again.');
-        navigate('/login');
+        if (hadSession) {
+            alert('Your session has expired due to inactivity. Please log in again.');
+            navigate('/login');
+        }
     };
 
     const resetTimer = () =>{
