@@ -508,3 +508,35 @@ class SessionAndEdgeCaseTests(APITestCase):
                     status.HTTP_403_FORBIDDEN,
                 ],
             )
+
+    def test_availability_patch_updates_time_range(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+        start = timezone.now() + timedelta(days=6)
+        end = start + timedelta(hours=1)
+        avail = Availability.objects.create(
+            participant=self.participant,
+            start_time=start,
+            end_time=end,
+        )
+
+        new_end = end + timedelta(hours=1)
+        patch_res = self.client.patch(
+            f"/api/availabilities/{avail.availability_id}/",
+            {
+                "start_time": start.isoformat(),
+                "end_time": new_end.isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        avail.refresh_from_db()
+        self.assertEqual(avail.end_time, new_end)
+        
+    def test_missing_application_and_participant_ids_return_404(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+
+        app_res = self.client.get("/api/applications/999999/")
+        self.assertEqual(app_res.status_code, status.HTTP_404_NOT_FOUND)
+
+        part_res = self.client.get("/api/participants/999999/")
+        self.assertEqual(part_res.status_code, status.HTTP_404_NOT_FOUND)
