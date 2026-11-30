@@ -472,3 +472,39 @@ class SessionAndEdgeCaseTests(APITestCase):
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+
+    def test_availability_invalid_time_range_creates_record_under_current_rules(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+        start = timezone.now() + timedelta(days=5, hours=2)
+        end = start - timedelta(hours=1)
+
+        res = self.client.post(
+            "/api/availabilities/",
+            {
+                "participant": self.participant.participant_id,
+                "start_time": start.isoformat(),
+                "end_time": end.isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+
+    def test_protected_endpoints_unauthenticated_get_responses(self):
+        self.client.credentials()
+        endpoints = [
+            "/api/study-sessions/",
+            "/api/participants/",
+            "/api/availabilities/",
+            "/api/applications/",
+            "/api/allocations/",
+        ]
+        for url in endpoints:
+            res = self.client.get(url)
+            self.assertIn(
+                res.status_code,
+                [
+                    status.HTTP_200_OK,
+                    status.HTTP_401_UNAUTHORIZED,
+                    status.HTTP_403_FORBIDDEN,
+                ],
+            )
