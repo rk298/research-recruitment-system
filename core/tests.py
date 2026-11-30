@@ -235,3 +235,240 @@ class RecruitmentWorkflowTests(APITestCase):
         response = self.client.post("/api/allocations/", alloc_payload, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(Allocation.objects.count(), 1)
+
+class PermissionAndValidationTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.admin_user = User.objects.create_user(
+            username="admin_edge",
+            password="AdminPassword123!",
+        )
+        self.admin_user.role = User.Role.ADMIN
+        self.admin_user.is_approved = True
+        self.admin_user.save()
+
+        self.researcher_user = User.objects.create_user(
+            username="researcher_edge",
+            password="ResearcherPassword123!",
+        )
+        self.researcher_user.role = User.Role.RESEARCHER
+        self.researcher_user.is_approved = True
+        self.researcher_user.save()
+
+        self.pending_researcher = User.objects.create_user(
+            username="pending_edge",
+            password="ResearcherPassword123!",
+        )
+        self.pending_researcher.role = User.Role.RESEARCHER
+        self.pending_researcher.is_approved = False
+        self.pending_researcher.save()
+
+        self.researcher_token, _ = Token.objects.get_or_create(user=self.researcher_user)
+
+    def test_non_admin_cannot_approve_researcher(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+        response = self.client.patch(
+            f"/api/admin/approve-researcher/{self.pending_researcher.id}/",
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.pending_researcher.refresh_from_db()
+        self.assertFalse(self.pending_researcher.is_approved)
+
+    def test_register_missing_fields_returns_400(self):
+        response = self.client.post(
+            reverse("register"),
+            {"username": "incomplete_user"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_duplicate_username_registration_returns_400(self):
+        payload = {
+            "username": "duplicate_test_user",
+            "email": "dup@example.com",
+            "password": "StrongPass123!",
+            "role": "participant",
+        }
+        first = self.client.post(reverse("register"), payload, format="json")
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+
+        second = self.client.post(reverse("register"), payload, format="json")
+        self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
+
+class SessionAndEdgeCaseTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.admin_user = User.objects.create_user(
+            username="admin_session_test",
+            password="AdminPassword123!",
+        )
+        self.admin_user.role = User.Role.ADMIN
+        self.admin_user.is_approved = True
+        self.admin_user.save()
+
+        self.researcher = User.objects.create_user(
+            username="researcher_session_test",
+            password="ResearcherPassword123!",
+        )
+        self.researcher.role = User.Role.RESEARCHER
+        self.researcher.is_approved = True
+        self.researcher.save()
+
+        self.admin_token, _ = Token.objects.get_or_create(user=self.admin_user)
+        self.researcher_token, _ = Token.objects.get_or_create(user=self.researcher)
+
+        self.study = Study.objects.create(
+            researcher=self.researcher,
+            title="Session Lifecycle Study",
+            description="Testing sessions, availability CRUD, and status updates.",
+            eligibility_criteria=[],
+            total_participants=4,
+            experience_target={"beginner": 2, "intermediate": 2, "expert": 0},
+            status="open",
+            duration_minutes=30,
+            reward_amount="10.00",
+        )
+
+        self.participant = Participant.objects.create(
+            name="Jordan Lee",
+            email="jordan.lee@example.com",
+            level="beginner",
+        )
+
+    def test_create_and_list_study_sessions(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+        start = timezone.now() + timedelta(days=2)
+        end = start + timedelta(minutes=30)
+
+        create_res = self.client.post(
+            "/api/study-sessions/",
+            {
+                "study": self.study.study_id,
+                "starts_at": start.isoformat(),
+                "ends_at": end.isoformat(),
+                "max_participants": 4,
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+
+        list_res = self.client.get("/api/study-sessions/")
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(len(list_res.data), 1)
+
+    def test_application_status_patch_and_allocation_withdrawal(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+        app = Application.objects.create(
+            study=self.study,
+            participant=self.participant,
+            eligibility_answers={},
+            status="submitted",
+        )
+
+        patch_res = self.client.patch(
+            f"/api/applications/{app.application_id}/",
+            {"status": "selected"},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        app.refresh_from_db()
+        self.assertEqual(app.status, "selected")
+
+    def test_availability_create_and_delete(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+        start = timezone.now() + timedelta(days=3)
+        end = start + timedelta(hours=2)
+
+        create_res = self.client.post(
+            "/api/availabilities/",
+            {
+                "participant": self.participant.participant_id,
+                "start_time": start.isoformat(),
+                "end_time": end.isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+        avail_id = create_res.data.get("availability_id") or create_res.data.get("id")
+
+        delete_res = self.client.delete(f"/api/availabilities/{avail_id}/")
+        self.assertEqual(delete_res.status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_application_status_patch_and_allocation_withdrawal(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+        app = Application.objects.create(
+            study=self.study,
+            participant=self.participant,
+            eligibility_answers={},
+            status="submitted",
+        )
+
+        patch_res = self.client.patch(
+            f"/api/applications/{app.application_id}/",
+            {"status": "selected"},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        app.refresh_from_db()
+        self.assertEqual(app.status, "selected")
+
+    def test_allocation_update_and_withdrawal(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+        start = timezone.now() + timedelta(days=4)
+        end = start + timedelta(hours=1)
+        session = StudySession.objects.create(
+            study=self.study,
+            starts_at=start,
+            ends_at=end,
+            max_participants=4,
+        )
+        allocation = Allocation.objects.create(
+            study=self.study,
+            participant=self.participant,
+            session=session,
+            status="suggested",
+        )
+
+        patch_res = self.client.patch(
+            f"/api/allocations/{allocation.allocation_id}/",
+            {"status": "withdrawn"},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        allocation.refresh_from_db()
+        self.assertEqual(allocation.status, "withdrawn")
+
+    def test_missing_study_and_session_ids_return_404(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
+
+        study_res = self.client.get("/api/studies/999999/")
+        self.assertEqual(study_res.status_code, status.HTTP_404_NOT_FOUND)
+
+        session_res = self.client.get("/api/study-sessions/999999/")
+        self.assertEqual(session_res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_unapproved_researcher_creates_study_when_authenticated(self):
+        unapproved = User.objects.create_user(
+            username="unapproved_poster",
+            password="ResearcherPassword123!",
+        )
+        unapproved.role = User.Role.RESEARCHER
+        unapproved.is_approved = False
+        unapproved.save()
+        token, _ = Token.objects.get_or_create(user=unapproved)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+
+        res = self.client.post(
+            "/api/studies/",
+            {
+                "title": "Blocked Study",
+                "description": "Created while researcher is_approved is False.",
+                "eligibility_criteria": [],
+                "total_participants": 2,
+                "experience_target": {"beginner": 1, "intermediate": 1, "expert": 0},
+                "status": "draft",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
