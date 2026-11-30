@@ -12,7 +12,7 @@ from .serializers import StudySerializer, StudySessionSerializer, ParticipantSer
 
 User = get_user_model()
 
-MAX_FAILED_aTTEMPTS = 5
+MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_SECONDS = 900
 
 class IsAdminUserRole(permissions.BasePermission):
@@ -20,13 +20,14 @@ class IsAdminUserRole(permissions.BasePermission):
     Custom permission to only allow users with the 'admin' role to access certain views.
     """
     def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.role == 'admin' and request.user.role == User.Role.ADMIN
+        return bool(request.user.is_authenticated and request.user and request.user.role == User.Role.ADMIN)
 
 class PendingResearchersListview(generics.ListAPIView):
     """
     API view to list all researchers with is_approved=False.
     Only accessible by users with the 'admin' role.
     """
+    authentication_classes = [TokenAuthentication, SessionAuthentication]
     permission_classes = [IsAdminUserRole]
     serializer_class = RegisterSerializer
 
@@ -38,13 +39,14 @@ class ApproveResearcherView(generics.UpdateAPIView):
     API view to approve a researcher by setting is_approved=True.
     Only accessible by users with the 'admin' role.
     """
+    authentication_classes = [TokenAuthentication, SessionAuthentication]
     permission_classes = [IsAdminUserRole]
     queryset = User.objects.filter(role=User.Role.RESEARCHER)
     lookup_field = 'id'
 
     def patch(self, request, *args, **kwargs):
         researcher_id = kwargs.get('id')
-        researcher = get_object_or_404(id=researcher_id, role=User.Role.RESEARCHER)
+        researcher = get_object_or_404(User, id=researcher_id, role=User.Role.RESEARCHER)
         researcher.is_approved = True
         researcher.save()
         return Response(
@@ -131,7 +133,7 @@ class LoginView(APIView):
             )
 
         attempts = cache.get(attempts_key, 0) + 1
-        if attempts >= MAX_FAILED_aTTEMPTS:
+        if attempts >= MAX_FAILED_ATTEMPTS:
             cache.set(lock_key, True, timeout=LOCKOUT_SECONDS)
             cache.delete(attempts_key)
             return Response(

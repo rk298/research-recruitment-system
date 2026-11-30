@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 
 const API_BASE = 'http://127.0.0.1:8000/api';
 
@@ -27,11 +27,11 @@ export default function ResearcherDashboard() {
   const [locationFilter, setLocationFilter] = useState('Any');
   const [eligibilityFilter, setEligibilityFilter] = useState('All');
 
-
+  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const token = localStorage.getItem('token');
-  const role = localStorage.getItem('role');
+  const role = (localStorage.getItem('role')|| '').toLowerCase();
   const isApproved = localStorage.getItem('is_approved');
 
   const authHeaders = {
@@ -39,12 +39,12 @@ export default function ResearcherDashboard() {
     'Content-Type': 'application/json',
   };
 
-  const fetchStudies = async () => {
+  const fetchStudies = useCallback(async () => {
     try {
       const response = await fetch(`${API_BASE}/studies/`, {
         headers: authHeaders,
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => []);
       if (response.ok) {
         const list = Array.isArray(data) ? data : [];
         setStudies(list);
@@ -57,9 +57,9 @@ export default function ResearcherDashboard() {
     } catch (err) {
       setError('Connection error while fetching studies.');
     }
-  };
+  }, [selectedStudyId, token]);
 
-  const fetchApplicantsAndAllocations = async () => {
+  const fetchApplicantsAndAllocations = useCallback(async () => {
     try {
       const [appsRes, allocRes] = await Promise.all([
         fetch(`${API_BASE}/applications/`, { headers: authHeaders }),
@@ -67,7 +67,7 @@ export default function ResearcherDashboard() {
       ]);
 
       if (appsRes.ok) {
-        const appsData = await appsRes.json();
+        const appsData = await appsRes.json().catch(() => []);
         const normalized = (Array.isArray(appsData) ? appsData : []).map((item) => ({
           id: item.participant_id ?? item.participant?.id ?? item.id,
           name:
@@ -84,7 +84,7 @@ export default function ResearcherDashboard() {
       }
 
       if (allocRes.ok) {
-        const allocData = await allocRes.json();
+        const allocData = await allocRes.json().catch(() => []);
         const activeAllocations = (Array.isArray(allocData) ? allocData : [])
           .filter((a) => a.status !== 'withdrawn')
           .map((a) => a.participant ?? a.participant_id)
@@ -94,14 +94,14 @@ export default function ResearcherDashboard() {
     } catch {
       // Optional endpoints; keep dashboard usable if no applications exist yet
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     if (role === 'researcher' && isApproved === 'true') {
       fetchStudies();
       fetchApplicantsAndAllocations();
     }
-  }, [role, isApproved]);
+  }, [role, isApproved, fetchStudies, fetchApplicantsAndAllocations]);
 
   const currentStudy =
     studies.find((s) => (s.id ?? s.study_id) === selectedStudyId) || studies[0] || null;
@@ -174,6 +174,8 @@ export default function ResearcherDashboard() {
 
   const toggleSelected = async (personId) => {
     const isAlreadySelected = selectedIds.includes(personId);
+    const studyId = currentStudy?.id ?? currentStudy?.study_id;
+
     if (isAlreadySelected) {
       setSelectedIds((prev) => prev.filter((id) => id !== personId));
       return;
@@ -181,7 +183,6 @@ export default function ResearcherDashboard() {
 
     setSelectedIds((prev) => [...prev, personId]);
 
-    const studyId = currentStudy?.id ?? currentStudy?.study_id;
     if (studyId) {
       try {
         await fetch(`${API_BASE}/allocations/`, {

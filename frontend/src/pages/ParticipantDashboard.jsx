@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 
 const API_BASE = 'http://127.0.0.1:8000/api';
 
@@ -10,9 +10,9 @@ export default function ResearcherDashboard() {
 
     const token = localStorage.getItem('token');
 
-    const fetchStudies = async () => {
+    const fetchStudies = useCallback(async () => {
         try {
-            const response = await fetch('http://127.0.0.1:8000/api/studies/', {
+            const response = await fetch(`${API_BASE}/studies/`, {
                 headers: {
                     'Authorization': `Bearer ${token}`
                 }
@@ -24,11 +24,11 @@ export default function ResearcherDashboard() {
         } catch (err) {
             console.error('Error fetching studies.', err);
         }
-    };
+    }, [token]);
 
-    const fetchApplications = async () => {
+    const fetchApplications = useCallBack(async () => {
         try {
-            const response = await fetch('http://127.0.0.1:8000/api/applications/', {
+            const response = await fetch(`${API_BASE}/applications/`, {
                 headers: {
                     'Authorization': `Bearer ${token}`
                 }
@@ -40,19 +40,19 @@ export default function ResearcherDashboard() {
         } catch (err) {
             console.error('Error fetching application.', err);
         }
-    };
+    }, [token]);
 
     useEffect(() => {
         fetchStudies();
         fetchApplications();
-    }, []);
+    }, [fetchStudies, fetchApplications]);
 
     const handleApply = async (studyId) => {
         setMessage('');
         setError('');
 
         try {
-            const response = await fetch('http://127.0.0.1:8000/api/studies/', {
+            const response = await fetch('http://127.0.0.1:8000/applications/', {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -64,7 +64,7 @@ export default function ResearcherDashboard() {
             const data = await response.json();
 
             if (response.ok) {
-                setMessage('Successfully aplied to the study.');
+                setMessage('Successfully applied to the study.');
                 fetchApplication();
             } else {
                  setError(data.detail || 'Failed to apply for study.');

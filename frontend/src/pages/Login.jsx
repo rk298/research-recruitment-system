@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 const API_BASE = 'http://127.0.0.1:8000/api';
 
@@ -22,14 +22,14 @@ export default function Login() {
                 body: JSON.stringify({ username, password }),
             });
 
-            const data = await response.json();
+            const data = await response.json().catch(() => ({}));
             const userRole = (data.role || '').toLowerCase();
 
             if (response.ok) {
                 localStorage.setItem('token', data.token);
                 localStorage.setItem('role', userRole);
                 localStorage.setItem('username', username);
-                localStorage.setItem('is_approved', data.is_approved);
+                localStorage.setItem('is_approved', String(Boolean(data.is_approved)));
 
                 if (userRole === 'researcher') {
                     navigate('/researcher-dashboard');
