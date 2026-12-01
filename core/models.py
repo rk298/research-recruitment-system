@@ -1,5 +1,7 @@
 from django.db import models
+from django.db.models import Q
 from django.contrib.auth.models import User
+from django.utils import timezone
 
 #STUDY MODEL
 #Represent a research study created by a researcher.
@@ -100,6 +102,7 @@ class Allocation(models.Model):
     STATUS_CHOICES = [
         ('suggested', 'Suggested'),
         ('confirmed', 'Confirmed'),
+        ('rejected', 'Rejected'),
         ('withdrawn', 'Withdrawn'),
         ('replaced', 'Replaced'),
     ]
@@ -108,10 +111,58 @@ class Allocation(models.Model):
     participant = models.ForeignKey(Participant, on_delete=models.CASCADE, related_name='allocations')
     session = models.ForeignKey(StudySession, on_delete=models.CASCADE, related_name='allocations')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='suggested')
+    matching_run = models.ForeignKey(
+        'MatchingRun', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='allocations'
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    decided_at = models.DateTimeField(null=True, blank=True)
 
     # REPLACEMENT TRACKING: A self-referential foreign key. If a participant drops out 
     # the new replacement allocation points back to the original allocation ID it replaced.
     replaces = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='replacements')
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['study', 'participant'],
+                condition=Q(status__in=('suggested', 'confirmed')),
+                name='unique_active_study_allocation',
+            ),
+        ]
+
     def __str__(self):
         return f"Allocation {self.allocation_id} - {self.participant.name} -> Session{self.session_id}"
+
+
+class MatchingRun(models.Model):
+    ALGORITHM_CHOICES = [
+        ('optimizer', 'OR-Tools optimizer'),
+        ('fcfs', 'First come, first served'),
+        ('replacement', 'Withdrawal replacement'),
+    ]
+
+    run_id = models.AutoField(primary_key=True)
+    study = models.ForeignKey(Study, on_delete=models.CASCADE, related_name='matching_runs')
+    created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='matching_runs')
+    algorithm = models.CharField(max_length=20, choices=ALGORITHM_CHOICES)
+    requirement_snapshot = models.JSONField()
+    result_summary = models.JSONField(default=dict)
+    explanations = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-run_id']
+
+
+class RequirementChange(models.Model):
+    change_id = models.AutoField(primary_key=True)
+    study = models.ForeignKey(Study, on_delete=models.CASCADE, related_name='requirement_changes')
+    changed_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='requirement_changes')
+    previous_requirements = models.JSONField()
+    new_requirements = models.JSONField()
+    reason = models.CharField(max_length=500, blank=True)
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-changed_at', '-change_id']
