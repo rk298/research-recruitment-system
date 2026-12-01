@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 
 const API_BASE = 'http://127.0.0.1:8000/api';
 
-export default function ResearcherDashboard() {
+export default function ParticipantDashboard() {
     const [studies, setStudies] = useState([]);
     const [applications, setApplications] = useState([]);
     const [message, setMessage] = useState('');
@@ -14,7 +14,7 @@ export default function ResearcherDashboard() {
         try {
             const response = await fetch(`${API_BASE}/studies/`, {
                 headers: {
-                    'Authorization': `Bearer ${token}`
+                    'Authorization': `Token ${token}`
                 }
             });
             if (response.ok) {
@@ -26,11 +26,11 @@ export default function ResearcherDashboard() {
         }
     }, [token]);
 
-    const fetchApplications = useCallBack(async () => {
+    const fetchApplications = useCallback(async () => {
         try {
             const response = await fetch(`${API_BASE}/applications/`, {
                 headers: {
-                    'Authorization': `Bearer ${token}`
+                    'Authorization': `Token ${token}`
                 }
             });
             if (response.ok) {
@@ -47,31 +47,12 @@ export default function ResearcherDashboard() {
         fetchApplications();
     }, [fetchStudies, fetchApplications]);
 
-    const handleApply = async (studyId) => {
+    const handleApply = (studyId) => {
         setMessage('');
-        setError('');
-
-        try {
-            const response = await fetch('http://127.0.0.1:8000/applications/', {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ study: studyId})
-            });
-
-            const data = await response.json();
-
-            if (response.ok) {
-                setMessage('Successfully applied to the study.');
-                fetchApplication();
-            } else {
-                 setError(data.detail || 'Failed to apply for study.');
-            }
-        } catch (err) {
-            setError('Connection error during application.')
-        }
+        setError(
+            `Application submission for study ${studyId} is unavailable until the ` +
+            'participant profile and consent integration is supplied.'
+        );
     };
    
     return (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 
 const API_BASE = 'http://127.0.0.1:8000/api';
 
@@ -13,9 +13,9 @@ export default function AvailabilityPage() {
     const token = localStorage.getItem('token');
 
     //Fetch participant's current availabilities
-    const fetchAvailabilities = async () => {
+    const fetchAvailabilities = useCallback(async () => {
         try {
-            const response = await fetch(`http://127.0.0.1:8000/api/availabilities/`, {
+            const response = await fetch(`${API_BASE}/availabilities/`, {
                 headers: {
                     'Authorization': `Token ${token}`,
                     'Content-Type': 'application/json',
@@ -30,11 +30,11 @@ export default function AvailabilityPage() {
         } catch (err) {
             setError('Connection error while fetching availability.')
     }
-};
+}, [token]);
 
 useEffect(() => {
     fetchAvailabilities();
-}, []);
+}, [fetchAvailabilities]);
 
 const handleSubmit = async (e) => {
     e.preventDefault();
@@ -47,7 +47,7 @@ const handleSubmit = async (e) => {
     }
 
     try {
-        const response = await fetch(`http://127.0.0.1:8000/api/availabilities/`, {
+        const response = await fetch(`${API_BASE}/availabilities/`, {
             method: 'POST',
             headers: {
                 'Authorization': `Token ${token}`,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 const API_BASE = 'http://127.0.0.1:8000/api';
 
@@ -34,10 +34,10 @@ export default function ResearcherDashboard() {
   const role = (localStorage.getItem('role')|| '').toLowerCase();
   const isApproved = localStorage.getItem('is_approved');
 
-  const authHeaders = {
+  const authHeaders = useMemo(() => ({
     Authorization: `Token ${token}`,
     'Content-Type': 'application/json',
-  };
+  }), [token]);
 
   const fetchStudies = useCallback(async () => {
     try {
@@ -57,7 +57,7 @@ export default function ResearcherDashboard() {
     } catch (err) {
       setError('Connection error while fetching studies.');
     }
-  }, [selectedStudyId, token]);
+  }, [authHeaders, selectedStudyId]);
 
   const fetchApplicantsAndAllocations = useCallback(async () => {
     try {
@@ -94,7 +94,7 @@ export default function ResearcherDashboard() {
     } catch {
       // Optional endpoints; keep dashboard usable if no applications exist yet
     }
-  }, [token]);
+  }, [authHeaders]);
 
   useEffect(() => {
     if (role === 'researcher' && isApproved === 'true') {
@@ -108,8 +108,8 @@ export default function ResearcherDashboard() {
 
   const isEligible = (person) => {
     if (!currentStudy) return true;
-    const min = currentStudy.min_age ?? Number(minAge) ?? 16;
-    const max = currentStudy.max_age ?? Number(maxAge) ?? 100;
+    const min = currentStudy.min_age ?? Number(minAge || 16);
+    const max = currentStudy.max_age ?? Number(maxAge || 100);
     const loc = currentStudy.location || 'Any';
     const ageOk = Number(person.age) >= Number(min) && Number(person.age) <= Number(max);
     const locationOk = loc === 'Any' || person.location === loc;

@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 export default function Sessiontimeout({ timeoutMinutes = 15 }) {
     const navigate = useNavigate();
     const timeoutRef = useRef(null);
 
-    const logoutUser = () => {
+    const logoutUser = useCallback(() => {
 
         const hadSession = Boolean(localStorage.getItem('token'));
         //clear tokens and user session data
@@ -19,16 +19,16 @@ export default function Sessiontimeout({ timeoutMinutes = 15 }) {
             alert('Your session has expired due to inactivity. Please log in again.');
             navigate('/login');
         }
-    };
+    }, [navigate]);
 
-    const resetTimer = () =>{
+    const resetTimer = useCallback(() =>{
         if (timeoutRef.current) {
             clearTimeout(timeoutRef.current);
         }
         //Convert mins to milisecs
         const timeoutMs = timeoutMinutes * 60 * 1000;
         timeoutRef.current = setTimeout(logoutUser, timeoutMs);
-    };
+    }, [logoutUser, timeoutMinutes]);
 
     useEffect(() => {
         //Events hat indicate user activity 
@@ -51,7 +51,7 @@ export default function Sessiontimeout({ timeoutMinutes = 15 }) {
                 clearTimeout(timeoutRef.current);
             }
         };
-    }, []);
+    }, [resetTimer]);
 
     return null;
 }
