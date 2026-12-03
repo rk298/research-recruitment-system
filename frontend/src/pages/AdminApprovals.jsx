@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 
 const API_BASE = 'http://127.0.0.1:8000/api';
 
@@ -9,11 +9,11 @@ export default function AdminApprovals() {
 
     const token = localStorage.getItem('token');
 
-    const fetchUnapprovedUsers = async () => {
+    const fetchUnapprovedUsers = useCallback(async () => {
         try {
-            const response = await fetch('http://127.0.0.1:8000/api/admin/unapproved-users/', {
+            const response = await fetch(`${API_BASE}/admin/unapproved-users/`, {
                 headers: {
-                    'Authorization': `Bearer ${token}`
+                    'Authorization': `Token ${token}`
                 },
             });
             if (response.ok) {
@@ -23,21 +23,21 @@ export default function AdminApprovals() {
         } catch (err) {
           console.error("Error fetching unapproved users:", err);
         }
-    };
+    }, [token]);
 
     useEffect(() => {
         fetchUnapprovedUsers();
-    }, []);
+    }, [fetchUnapprovedUsers]);
 
     const handleApprove = async (userId) => {
         setMessage('');
         setError('');
 
         try {
-            const resonse = await fetch(`http://127.0.0.1:8000/api/approve-user/${userId}/`, {
-                method: 'POST',
+            const response = await fetch(`${API_BASE}/admin/approve-researcher/${userId}/`, {
+                method: 'PATCH',
                 headers: {
-                    'Authorization': `Bearer ${token}`,
+                    'Authorization': `Token ${token}`,
                     'Content-Type': 'application/json'
                 },
             });

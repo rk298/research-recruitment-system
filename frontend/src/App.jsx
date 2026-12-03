@@ -10,6 +10,14 @@ import ResetPassword from './pages/ResetPassword';
 import ForgotPassword from './pages/ForgotPassword';
 import Sessiontimeout from './components/SessionTimeout';
 import ParticipantDashboard from './pages/ParticipantDashboard';
+import Accessibility from './pages/Accessibility';
+import Applicants from './pages/Applicants';
+import CreateStudy from './pages/CreateStudy';
+import Dashboard from './pages/Dashboard';
+import MatchingResults from './pages/MatchingResults';
+import Settings from './pages/Settings';
+import Studies from './pages/Studies';
+import StudyDetails from './pages/StudyDetails';
 
 // Placeholder compinents for other views until we build them out 
 function HomeDashboard() {
@@ -46,7 +54,15 @@ export default function App() {
       <Sessiontimeout timeoutMinutes={15} />
       <Layout>
         <Routes>
-          <Route path="/" element={<HomeDashboard />} />
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/portal-home" element={<HomeDashboard />} />
+          <Route path="/studies" element={<Studies />} />
+          <Route path="/studies/new" element={<CreateStudy />} />
+          <Route path="/studies/:id" element={<StudyDetails />} />
+          <Route path="/studies/:id/results" element={<MatchingResults />} />
+          <Route path="/applicants" element={<Applicants />} />
+          <Route path="/accessibility" element={<Accessibility />} />
+          <Route path="/settings" element={<Settings />} />
           <Route path="/login" element={<Login />} />
           <Route path="/availability" element={<AvailabilityPage />} />
           <Route path="/admin-approvals" element={<AdminApprovals />} />
