@@ -7,7 +7,7 @@ export default function ForgotPassword() {
     const [error, setError] = useState('');
 
     const handlePasswordResetRequest = async (e) => {
-        e.prevenDefault();
+        e.preventDefault();
         setMessage('');
         setError('');
 
@@ -20,7 +20,7 @@ export default function ForgotPassword() {
                 body: JSON.stringify({ email })
             });
 
-            const data = await response.json();
+            const data = await response.json().catch(() => ({}));
 
             if (response.ok) {
                 setMessage('Password reset instrucions have been sent to youe email.');
@@ -33,40 +33,63 @@ export default function ForgotPassword() {
     };
 
     return (
-        <div className="ax-w-md mx-auto mt-20 bg-white p-8 rounded-lg shadow border">
-            <h2 className="text-2xl font-bold mb-4 text-gray-800 ext-center">Forgot Password</h2>
-            <p className="text-sm text-gray600 mb-6 text-center">
-                Enter your account email address below and we'll send you instructions to reset your password.
-            </p>
-
-            {message && <div className="mb-4 p-3 bg-green-100 text-green-700 rounded text-sm">{message}</div>}
-            {error && <div className="mb-4 p-3 bg-red-100 text-red-700 rounded text-sm">{error}</div>}
-
-            <form onSubmit={handlePasswordReetRequest} className="space-y-4">
-                <div>
-                    <label className="block tex-sm font-medium text-gray-700 mb-1">Email Address</label>
-                    <input 
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className="w-full p-2 border rounded"
-                        required
-                    />
-                </div>
-                <button
-                    type="submit"
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded text-sm transition font-medium"
-                >
-                    Send Reset Link
-                </button>
-            </form>
-
-            <div className="mt-4 text-center text-sm">
-                <Link to="/login" className="text-blue-600 hover:underline">
-                    Back to Login
-                </Link>
-            </div>
+    <div>
+      <header className="app-header">
+        <div>
+          <h1>Research Participant App</h1>
+          <p>Account recovery – request a password reset link.</p>
         </div>
+      </header>
 
-    );
+      <main className="app-main">
+        <h2>Forgot password</h2>
+
+        {message && (
+          <div className="banner good" role="status">
+            {message}
+          </div>
+        )}
+        {error && (
+          <div className="banner bad" role="alert">
+            {error}
+          </div>
+        )}
+
+        <div className="box" style={{ maxWidth: '520px' }}>
+          <h3>Reset your password</h3>
+          <p className="small-note">
+            Enter your account email address below and we will send instructions to reset your
+            password.
+          </p>
+
+          <form onSubmit={handlePasswordResetRequest}>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="resetEmail">Email address</label>
+                <input
+                  id="resetEmail"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <button className="btn primary" type="submit">
+              Send Reset Link
+            </button>
+          </form>
+
+          <p className="small-note" style={{ marginTop: '14px' }}>
+            <Link to="/login">Back to Login</Link>
+          </p>
+        </div>
+      </main>
+
+      <footer className="app-footer">
+        Research recruitment portal – account recovery.
+      </footer>
+    </div>
+  );
 }

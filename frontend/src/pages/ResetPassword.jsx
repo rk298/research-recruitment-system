@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 
+const API_BASE = 'http://127.0.0.1:8000/api';
+
 export default function ResetPassword() {
     const [searchParams] = useSearchParams();
     const tokenFromUrl = searchParams.get('token') || '';
@@ -28,7 +30,7 @@ export default function ResetPassword() {
                 })
             });
 
-            const data = await response.json();
+            const data = await response.json().catch(() => ({}));
 
             if (response.ok) {
                 setMessage('Password successfully reset! Redirectly to login...');
@@ -45,47 +47,76 @@ export default function ResetPassword() {
     };
 
     return (
-        <div className="max-w-md mx-auto mt-20 bg-white p-8 rounded-lg shadow border">
-            <h2 className="text-2xl font-bold mb-6 text-gray-800 text-center">Set New Password</h2>
-
-            {message && <div className="mb-4 p-3 bg-green-100 text-green-700 rounded text-sm">{message}</div>}
-            {error && <div className="mb-4 p-3 bg-red-100 text-red-700 rounded text-sm">{error}</div>}
-
-            <form onSubmit={handlePasswordReetRequest} className="space-y-4">
-                <div>
-                    <label className="block tex-sm font-medium text-gray-700 mb-1">Reset Token</label>
-                    <input 
-                        type="text"
-                        value={token}
-                        onChange={(e) => setToken(e.target.value)}
-                        className="w-full p-2 border rounded"
-                        placeholder="Paste reset token from email"
-                        required
-                    />
-                </div>
-                <div>
-                    <label className="vlock text-sm font-medium text-gray-700 mb-1">New Password</label>
-                    <input 
-                        type="password"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        className="w-full p-2 border rounded"
-                        required
-                    />
-                </div>
-                <button
-                    type="submit"
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded text-sm transition font-medium"
-                >
-                    Update Password
-                </button>
-            </form>
-
-            <div className="mt-4 text-center text-sm">
-                <Link to="/login" className="text-blue-600 hover:underline">
-                    Back to Login
-                </Link>
-            </div>
+    <div>
+      <header className="app-header">
+        <div>
+          <h1>Research Participant App</h1>
+          <p>Account recovery – set a new password using your reset token.</p>
         </div>
-    );
+      </header>
+
+      <main className="app-main">
+        <h2>Set new password</h2>
+
+        {message && (
+          <div className="banner good" role="status">
+            {message}
+          </div>
+        )}
+        {error && (
+          <div className="banner bad" role="alert">
+            {error}
+          </div>
+        )}
+
+        <div className="box" style={{ maxWidth: '520px' }}>
+          <h3>Reset password</h3>
+          <p className="small-note">
+            Enter your reset token and choose a new password for your account.
+          </p>
+
+          <form onSubmit={handleResetSubmit}>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="resetToken">Reset token</label>
+                <input
+                  id="resetToken"
+                  type="text"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="Paste reset token from email"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="newPassword">New password</label>
+                <input
+                  id="newPassword"
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <button className="btn primary" type="submit">
+              Update Password
+            </button>
+          </form>
+
+          <p className="small-note" style={{ marginTop: '14px' }}>
+            <Link to="/login">Back to Login</Link>
+          </p>
+        </div>
+      </main>
+
+      <footer className="app-footer">
+        Research recruitment portal – password reset.
+      </footer>
+    </div>
+  );
 }

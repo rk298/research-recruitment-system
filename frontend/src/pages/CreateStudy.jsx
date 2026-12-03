@@ -1,111 +1,120 @@
-import React, { useState } from 'react';
-import { api, errorText, useMessage } from '../api.js';
-import '../dev2.css';
+import React, {useRef, useState} from 'react';
+import {Link, useNavigate} from 'react-router-dom';
+import {useData} from '../data/store';
+import ApiErrorMessage from '../components/ApiErrorMessage';
+import {formErrorsFrom, MAX_TARGET, STUDY_ERROR_FIELDS, todayString, validateSession} from '../utils/studies';
 
-const EMPTY = {
-  title: '', description: '', criteria: '',
-  beginner: '0', intermediate: '0', expert: '0',
-  status: 'open',
-  starts_at: '', ends_at: '', max_participants: '10', is_accessible: true,
-};
-
-// "question | answer" lines -> [{question, required_answer}]
-function parseCriteria(text) {
-  return text.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
-    const [q, a] = line.split('|');
-    return { question: (q || '').trim(), required_answer: (a || '').trim() };
-  });
-}
+const blank = {title: '', description: '', eligibility: '', target: '', beginner: '0', intermediate: '0', experienced: '0', sessionDate: '', sessionTime: '', sessionEndTime: '', capacity: ''};
+const groupFields = ['beginner', 'intermediate', 'experienced'];
 
 export default function CreateStudy() {
-  const [msg, show] = useMessage();
-  const [form, setForm] = useState(EMPTY);
+  const [data, setData] = useState(blank);
+  const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [apiError, setApiError] = useState(null);
+  const summaryRef = useRef(null);
+  const {addStudy, mock} = useData();
+  const navigate = useNavigate();
 
-  const set = (name) => (e) => {
-    const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
-    setForm(prev => ({ ...prev, [name]: value }));
-  };
-
-  // Keep the running total in front of the researcher so the targets/total rule is obvious.
-  const levels = {
-    beginner: parseInt(form.beginner || 0, 10),
-    intermediate: parseInt(form.intermediate || 0, 10),
-    expert: parseInt(form.expert || 0, 10),
-  };
-  const total = levels.beginner + levels.intermediate + levels.expert;
-
-  async function submit(e) {
-    e.preventDefault();
-    if (total < 1) { show('Add at least one participant to the targets.', 'err'); return; }
-
-    const [ok, status, data] = await api('/api/studies/', 'POST', {
-      title: form.title,
-      description: form.description,
-      eligibility_criteria: parseCriteria(form.criteria),
-      total_participants: total,
-      experience_target: levels,
-      status: form.status,
-    });
-    if (!ok) { show(errorText(status, data), 'err'); return; }
-
-    // If session times were filled in, create that session too.
-    if (form.starts_at && form.ends_at) {
-      const [sOk, sStatus, sData] = await api('/api/study-sessions/', 'POST', {
-        study: data.study_id,
-        starts_at: form.starts_at,
-        ends_at: form.ends_at,
-        max_participants: parseInt(form.max_participants, 10),
-        is_accessible: form.is_accessible,
-      });
-      if (!sOk) {
-        show('Study created, but the session was rejected: ' + errorText(sStatus, sData), 'err');
-        return;
-      }
-    }
-    show('Study "' + data.title + '" created.', 'ok');
-    setForm(EMPTY);
+  function update(event) {
+    const {name, value} = event.target;
+    setData((previous) => ({...previous, [name]: value}));
+    setErrors((previous) => ({...previous, [name]: undefined, allocation: undefined}));
   }
 
-  return (
-    <div className="dev2">
-      <div className={'msg ' + msg.kind}>{msg.text}</div>
-    <div className="card">
-      <h2>Create a study</h2>
-      <form id="studyForm" onSubmit={submit}>
-        <label>Title</label>
-        <input name="title" required maxLength={255} value={form.title} onChange={set('title')} />
+  function validate() {
+    const next = {};
+    if (!data.title.trim()) next.title = 'Enter a study title.';
+    else if (data.title.trim().length < 3) next.title = 'Use at least 3 characters for the title.';
+    if (!data.description.trim()) next.description = 'Enter a short study description.';
+    else if (data.description.trim().length < 10) next.description = 'Use at least 10 characters for the description.';
+    if (!data.eligibility.trim()) next.eligibility = 'Enter the eligibility criteria.';
 
-        <label>Description</label>
-        <textarea name="description" rows={3} required value={form.description} onChange={set('description')} />
+    const target = Number(data.target);
+    if (!Number.isInteger(target) || target < 1 || target > MAX_TARGET) next.target = `Enter a whole number from 1 to ${MAX_TARGET}.`;
+    groupFields.forEach((key) => {
+      const value = Number(data[key]);
+      if (!Number.isInteger(value) || value < 0 || value > MAX_TARGET) next[key] = `Enter a whole number from 0 to ${MAX_TARGET}.`;
+    });
+    const allocationTotal = groupFields.reduce((total, key) => total + Number(data[key] || 0), 0);
+    if (!next.target && !groupFields.some((key) => next[key]) && allocationTotal !== target) next.allocation = `Experience-level targets currently total ${allocationTotal}; they must total ${target}.`;
+    return {...next, ...validateSession(data)};
+  }
 
-        <label>Eligibility criteria <span className="muted">(one per line, as <code>question | required answer</code>)</span></label>
-        <textarea name="criteria" rows={4} value={form.criteria} onChange={set('criteria')}
-          placeholder={'Are you over 18? | yes\nDo you drive regularly? | yes'} />
+  function showErrors(nextErrors) {
+    setErrors(nextErrors);
+    requestAnimationFrame(() => summaryRef.current?.focus());
+  }
 
-        <label>Participants needed per experience level</label>
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <div style={{ flex: 1 }}><span className="muted">Beginner</span><input type="number" name="beginner" min="0" value={form.beginner} onChange={set('beginner')} /></div>
-          <div style={{ flex: 1 }}><span className="muted">Intermediate</span><input type="number" name="intermediate" min="0" value={form.intermediate} onChange={set('intermediate')} /></div>
-          <div style={{ flex: 1 }}><span className="muted">Expert</span><input type="number" name="expert" min="0" value={form.expert} onChange={set('expert')} /></div>
-        </div>
-        <p className="muted">Total needed: <strong id="total">{total}</strong> &mdash; the targets must add up to this.</p>
+  async function submit(event) {
+    event.preventDefault();
+    const nextErrors = validate();
+    if (Object.keys(nextErrors).length) {
+      showErrors(nextErrors);
+      return;
+    }
+    setErrors({});
+    setSubmitting(true);
+    setApiError(null);
+    try {
+      const {study, sessionError} = await addStudy({
+        ...data,
+        title: data.title.trim(),
+        description: data.description.trim(),
+        eligibility: data.eligibility.trim(),
+        target: Number(data.target),
+        beginner: Number(data.beginner),
+        intermediate: Number(data.intermediate),
+        experienced: Number(data.experienced),
+        capacity: Number(data.capacity)
+      });
+      navigate(`/studies/${study.id}`, {state: sessionError ? {sessionError: sessionError.message} : undefined});
+    } catch (requestError) {
+      // Show Django's field errors next to the matching inputs; anything else goes in the alert.
+      const {fields, other} = formErrorsFrom(requestError, STUDY_ERROR_FIELDS);
+      if (Object.keys(fields).length) showErrors(fields);
+      if (!Object.keys(fields).length || other.length) setApiError(requestError);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
-        <label>Status</label>
-        <select name="status" value={form.status} onChange={set('status')}>
-          <option value="draft">Draft</option>
-          <option value="open">Open (accepting applications)</option>
-        </select>
+  function field(name, label, {type = 'text', placeholder = '', maxLength, required = true, min, max, hint} = {}) {
+    const describedBy = [hint && `${name}-hint`, errors[name] && `${name}-error`].filter(Boolean).join(' ') || undefined;
+    const shared = {id: name, name, value: data[name], onChange: update, placeholder, required, maxLength, min, max, 'aria-label': label, 'aria-invalid': Boolean(errors[name]), 'aria-describedby': describedBy};
+    return <div className="field">
+      <label htmlFor={name}>{label}{required && <span className="required" aria-hidden="true"> *</span>}</label>
+      {name === 'description' || name === 'eligibility' ? <textarea {...shared} rows={name === 'description' ? 4 : 3} /> : <input {...shared} type={type} />}
+      {(hint || maxLength) && <small className="hint" id={hint ? `${name}-hint` : undefined}>{hint}{hint && maxLength ? ' ' : ''}{maxLength && `Maximum ${maxLength} characters.`}</small>}
+      {errors[name] && <small className="error" id={`${name}-error`}>{errors[name]}</small>}
+    </div>;
+  }
 
-        <hr style={{ margin: '18px 0', border: 0, borderTop: '1px solid #e4e7ec' }} />
-        <p className="muted">Optionally add a first session now.</p>
-        <label>Session start</label><input type="datetime-local" name="starts_at" value={form.starts_at} onChange={set('starts_at')} />
-        <label>Session end</label><input type="datetime-local" name="ends_at" value={form.ends_at} onChange={set('ends_at')} />
-        <label>Max participants in session</label><input type="number" name="max_participants" min="1" value={form.max_participants} onChange={set('max_participants')} />
-        <label><input type="checkbox" name="is_accessible" checked={form.is_accessible} onChange={set('is_accessible')} /> Venue is step-free / accessible</label>
-
-        <button type="submit">Create study</button>
-      </form>
-    </div>
-    </div>
-  );
+  const errorCount = Object.keys(errors).filter((key) => errors[key]).length;
+  return <>
+    <div className="page-heading"><div><p className="eyebrow">STUDY MANAGEMENT</p><h1>Create study</h1><p className="muted">Enter your study requirements, participant targets and first session.</p></div></div>
+    <form className="panel form-panel" noValidate onSubmit={submit}>
+      <p className="required-note"><span aria-hidden="true">*</span> Required fields</p>
+      {!mock && <p className="notice">This study and its session will be saved to Django. You must be signed in as a researcher.</p>}
+      {errorCount > 0 && <div ref={summaryRef} tabIndex="-1" role="alert" className="alert error-summary"><strong>Check the form</strong><p>{errorCount} {errorCount === 1 ? 'field needs' : 'fields need'} attention before this study can be created.</p></div>}
+      <ApiErrorMessage error={apiError} title="Study not created" />
+      {field('title', 'Study title', {placeholder: 'e.g. Digital Learning Experience', maxLength: 120})}
+      {field('description', 'Description', {placeholder: 'What is this study about?', maxLength: 1000})}
+      {field('eligibility', 'Eligibility criteria', {placeholder: 'e.g. I am 18 or older', maxLength: 1000, hint: 'One requirement per line. Each line becomes a Yes/No question that applicants must answer Yes to.'})}
+      {field('target', 'Target participants', {type: 'number', min: 1, max: MAX_TARGET})}
+      <fieldset className="field-group" aria-describedby={errors.allocation ? 'allocation-error' : 'allocation-help'}>
+        <legend>Experience-level targets</legend>
+        <p className="muted" id="allocation-help">The three groups must add up to the participant target.</p>
+        <div className="three-cols">{field('beginner', 'Beginner', {type: 'number', min: 0, max: MAX_TARGET})}{field('intermediate', 'Intermediate', {type: 'number', min: 0, max: MAX_TARGET})}{field('experienced', 'Experienced', {type: 'number', min: 0, max: MAX_TARGET})}</div>
+        {errors.allocation && <p className="error allocation-error" id="allocation-error">{errors.allocation}</p>}
+      </fieldset>
+      <fieldset className="field-group">
+        <legend>First session</legend>
+        <p className="muted">Matching needs at least one session. You can add more sessions from the study page.</p>
+        <div className="two-cols">{field('sessionDate', 'Session date', {type: 'date', min: todayString()})}{field('capacity', 'Session capacity', {type: 'number', min: 1, max: MAX_TARGET, hint: 'Maximum participants in this session.'})}</div>
+        <div className="two-cols">{field('sessionTime', 'Start time', {type: 'time'})}{field('sessionEndTime', 'End time', {type: 'time'})}</div>
+      </fieldset>
+      <div className="actions"><Link className="btn secondary" to="/studies">Cancel</Link><button className="btn primary" type="submit" disabled={submitting}>{submitting ? 'Creating…' : 'Create study'}</button></div>
+    </form>
+  </>;
 }

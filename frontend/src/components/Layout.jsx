@@ -1,87 +1,89 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import {Link, Outlet, useLocation, useNavigate} from 'react-router-dom';
 
-export default function Layout({ children }) {
-    const navigate = useNavigate();
-    const role = localStorage.getItem('role');
-    const username = localStorage.getItem('username');
+const workspaceLinks = [
+  ['/', 'Dashboard'],
+  ['/portal-home', 'Portal Home'],
+  ['/studies', 'Studies'],
+  ['/applicants', 'Applicants'],
+  ['/accessibility', 'Accessibility'],
+  ['/settings', 'Settings']
+];
 
-    const handleLogout = () => {
-        localStorage.clear();
-        navigate('/login');
-    };
+export default function Layout({children}) {
+  const navigate = useNavigate();
+  const {pathname} = useLocation();
+  const role = (localStorage.getItem('role') || '').toLowerCase();
+  const username = localStorage.getItem('username');
 
-    return (
-        <div className="flex h-screen bg-gray-100">
-            {/* Sidebar */}
-            <aside className="w-64 bg-slate-800 text-white flex flex-col">
-                <div className="p-5 text-xl font-bold border-b border-slate-700">
-                    Research Portal
-                </div>   
-                <nav className="flex-1 p-4 space-y-2">
-                        <Link to="/" className="block px-4 py-2 rounded hover:bg-slate-700">
-                            Dashboard
-                        </Link>
+  const handleLogout = () => {
+    localStorage.clear();
+    navigate('/login');
+  };
+  
+return (
+    <div className="integrated-shell">
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <nav className="app-nav" aria-label="Main navigation">
+        {workspaceLinks.map(([path, label]) => (
+          <Link key={path} to={path}>
+            <button type="button" className={pathname === path ? 'active' : ''}>{label}</button>
+          </Link>
+        ))}
 
-                        {role === 'participant' && (
-                            <Link to="/availability" className="block px-4 py-2 rounded hover:bg-slate-700">
-                                My Availability
-                            </Link>
-                        )}
-                        {role === 'participant' && (
-                            <>
-                                <Link to="/studies" className="block px-4 py-2 rounded hover:bg-slate-700">
-                                    Browse Studies
-                                </Link>
-                                <Link to="/consent" className="block px-4 py-2 rounded hover:bg-slate-700">
-                                    Consent
-                                </Link>
-                                <Link to="/my-applications" className="block px-4 py-2 rounded hover:bg-slate-700">
-                                    My Applications
-                                </Link>
-                            </>
-                        )}
-                        {role === 'researcher' && (
-                            <Link to="/researcher-dashboard" className="block px-4 py-2 rounded hover:bg-slate-700">
-                                Researcher Dashboard
-                            </Link>
-                        )}
-                        {role === 'researcher' && (
-                            <Link to="/studies/new" className="block px-4 py-2 rounded hover:bg-slate-700">
-                                Create Study
-                            </Link>
-                        )}
-                        {role === 'admin' && (
-                            <Link to="/admin-approvals" className="block px-4 py-2 rounded hover:bg-slate-700">
-                                Researcher Approvals
-                            </Link>
-                        )}
-                    </nav>
+        {role === 'participant' && (
+          <>
+            <Link to="/participant-dashboard">
+              <button type="button" className={pathname === '/participant-dashboard' ? 'active' : ''}>Participant Dashboard</button>
+            </Link>
+            <Link to="/availability">
+              <button type="button" className={pathname === '/availability' ? 'active' : ''}>My Availability</button>
+            </Link>
+            <Link to="/studies">
+              <button type="button" className={pathname === '/studies' ? 'active' : ''}>Browse Studies</button>
+            </Link>
+            <Link to="/consent">
+              <button type="button" className={pathname === '/consent' ? 'active' : ''}>Consent</button>
+            </Link>
+            <Link to="/my-applications">
+              <button type="button" className={pathname === '/my-applications' ? 'active' : ''}>My Applications</button>
+            </Link>
+          </>
+        )}
 
-                    <div className="p-4 border-t border-slate-700">
-                        {username ? (
-                            <div>
-                                <p className="text-sm text-slate-300 mb-2">Logged in as: <span className="font-semibold text-white">{username}</span></p>
-                                <button
-                                    onClick={handleLogout}
-                                    className="w-fullbg-red-600 rounded hover:bg-red-700 text-white px-4 py-2 rounded text-sm transition"
-                                >
-                                    Logout
-                                </button>
-                            </div>
-                        ) : (
-                            <div className="space-y-2">
-                                <Link to="/login" className="block text-centerbg-blue-600 hover:bg-blue-700 py-2 rounded text-sm">Login</Link>
-                            </div>
-                        )}
-                    </div>
-            </aside>
+        {role === 'researcher' && (
+          <>
+            <Link to="/researcher-dashboard">
+              <button type="button" className={pathname === '/researcher-dashboard' ? 'active' : ''}>Researcher Dashboard</button>
+            </Link>
+            <Link to="/studies/new">
+              <button type="button" className={pathname === '/studies/new' ? 'active' : ''}>Create Study</button>
+            </Link>
+          </>
+        )}
 
-            {/* Main Content Area*/}
-            <main className="flex-1 overflow-y-auto p-8">
-                {children}
-            </main>
-        </div>
-    );
+        {role === 'admin' && (
+          <Link to="/admin-approvals">
+            <button type="button" className={pathname === '/admin-approvals' ? 'active' : ''}>Researcher Approvals</button>
+          </Link>
+        )}
+
+        {username ? (
+          <button type="button" className="btn" onClick={handleLogout}>Logout ({username})</button>
+        ) : (
+          <>
+            <Link to="/login">
+              <button type="button" className={pathname === '/login' ? 'active' : ''}>Login</button>
+            </Link>
+            <Link to="/register">
+              <button type="button" className={pathname === '/register' ? 'active' : ''}>Register</button>
+            </Link>
+          </>
+        )}
+      </nav>
+      <main id="main-content" className={children ? undefined : 'main'} tabIndex="-1">
+        {children || <Outlet />}
+      </main>
+    </div>
+  );
 }
-                    

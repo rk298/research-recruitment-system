@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+
+const API_BASE = 'http://127.0.0.1:8000/api';
 
 export default function AvailabilityPage() {
     const [availabilities, setAvailabilities] = useState([])
@@ -11,9 +13,9 @@ export default function AvailabilityPage() {
     const token = localStorage.getItem('token');
 
     //Fetch participant's current availabilities
-    const fetchAvailabilities = async () => {
+    const fetchAvailabilities = useCallback(async () => {
         try {
-            const response = await fetch(`http://127.0.0.1:8000/api/availabilities/`, {
+            const response = await fetch(`${API_BASE}/availabilities/`, {
                 headers: {
                     'Authorization': `Token ${token}`,
                     'Content-Type': 'application/json',
@@ -28,19 +30,24 @@ export default function AvailabilityPage() {
         } catch (err) {
             setError('Connection error while fetching availability.')
     }
-};
+}, [token]);
 
 useEffect(() => {
     fetchAvailabilities();
-}, []);
+}, [fetchAvailabilities]);
 
 const handleSubmit = async (e) => {
     e.preventDefault();
     setMessage('');
     setError('');
 
+    if (new Date(endTime) <= new Date(startTime)) {
+        setError('End Time mst be after start time.');
+        return;
+    }
+
     try {
-        const response = await fetch(`http://127.0.0.1:8000/api/availabilities/`, {
+        const response = await fetch(`${API_BASE}/availabilities/`, {
             method: 'POST',
             headers: {
                 'Authorization': `Token ${token}`,
@@ -96,86 +103,130 @@ const handleDelete = async (id) => {
 };
 
 return (
-    <div className="max-w-4xl mx-auto mt-10 bg-white p-6 rounded-lg shadow border">
-        <h2 className="text-2xl font-bold mb-6 text-gray-800">Manage My Availability</h2>
-
-        {message && <div className="mb-4 p-3 bg-green-100 text-green-700 rounded text-sm">{message}</div>}
-        {error && <div className="mb-4 p-3 bg-red-100 text-red-700 rounded text-sm">{error}</div>}
-
-        {/* Add Slot Form */}
-        <form onSubmit={handleSubmit} className="mb-8 grid grid-cols-1 md:grid-cols-3 gap-4 bg-gray-50 p-4 rounded border">
-            <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Participant ID</label>
-                <input
-                    type="number"
-                    value={participantId}
-                    onChange={(e) => setParticipantId(e.target.value)}
-                    className="w-full p-2 border rounded"
-                    placeholder="Enter ID"
-                    required
-                />
-            </div>
-                        <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Start Time</label>
-                <input
-                    type="datetime-local"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full p-2 border rounded"
-                    required
-                />
-            </div>
-            <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">End Time</label>
-                <input
-                    type="datetime-local"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full p-2 border rounded"
-                    required
-                />
-            </div>
-            <div className="md:col-span-3">
-                <button
-                    type="submit"
-                    className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm transition w-full md:w-auto"
-                >
-                    Add Availability Slot
-                </button>
-            </div>
-        </form>
-
-        {/* Existing Slots Table */}
-        <h3 className="text-lg font-semibold mb-3 text-gray-800">Your Current Time Slots</h3>
-        {availabilities.length === 0 ? (
-            <p className="text-gray-500">No availability slots registered yet.</p>
-        ) : (
-            <table className="w-full border-collapse">
-                <thead>
-                    <tr className="bg-gray-100 border-b text-left text-sm font-medium text-gray-700">
-                        <th className="p-3">Start Time</th>
-                        <th className="p-3">End Time</th>
-                        <th className="p-3 text-right">Actions</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                        {availabilities.map((slot) => (
-                            <tr key={slot.availability_id} className="border-b hover:bg-gray-50">
-                                <td className="p-3 text-gray-800">{new Date(slot.start_time).toLocaleString()}</td>
-                                <td className="p-3 text-gray-800">{new Date(slot.end_time).toLocaleString()}</td>
-                                <td className="p-3 text-right">
-                                    <button
-                                        onClick={() => handleDelete(slot.availability_id)}
-                                        className="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition"
-                                    >
-                                        Delete
-                                    </button>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
+    <div>
+      <header className="app-header">
+        <div>
+          <h1>Research Participant App</h1>
+          <p>Participant availability – add and manage time slots for study sessions.</p>
         </div>
-    );
+      </header>
+
+      <main className="app-main">
+        <h2>Manage my availability</h2>
+
+        {message && (
+          <div className="banner good" role="status">
+            {message}
+          </div>
+        )}
+        {error && (
+          <div className="banner bad" role="alert">
+            {error}
+          </div>
+        )}
+
+        <div className="stats">
+          <div className="stat">
+            Registered slots
+            <strong>{availabilities.length}</strong>
+          </div>
+        </div>
+
+        <div className="box">
+          <h3>Add availability slot</h3>
+          <p className="small-note">
+            Enter your participant profile ID and a start and end time when you are free.
+          </p>
+
+          <form onSubmit={handleSubmit}>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="participantId">Participant ID</label>
+                <input
+                  id="participantId"
+                  type="number"
+                  value={participantId}
+                  onChange={(e) => setParticipantId(e.target.value)}
+                  placeholder="Enter ID"
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="startTime">Start time</label>
+                <input
+                  id="startTime"
+                  type="datetime-local"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="endTime">End time</label>
+                <input
+                  id="endTime"
+                  type="datetime-local"
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <button className="btn primary" type="submit">
+              Add Availability Slot
+            </button>
+          </form>
+        </div>
+
+        <div className="box">
+          <h3>Your current time slots</h3>
+          <p className="small-note">
+            Review or remove availability windows currently saved to your profile.
+          </p>
+
+          {availabilities.length === 0 ? (
+            <p className="empty">No availability slots registered yet.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="proto-table">
+                <thead>
+                  <tr>
+                    <th>Start time</th>
+                    <th>End time</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {availabilities.map((slot) => {
+                    const slotId = slot.availability_id ?? slot.id;
+                    return (
+                      <tr key={slotId}>
+                        <td>{new Date(slot.start_time).toLocaleString()}</td>
+                        <td>{new Date(slot.end_time).toLocaleString()}</td>
+                        <td>
+                          <button
+                            className="btn"
+                            onClick={() => handleDelete(slotId)}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </main>
+
+      <footer className="app-footer">
+        Research recruitment portal – participant availability view.
+      </footer>
+    </div>
+  );
 }

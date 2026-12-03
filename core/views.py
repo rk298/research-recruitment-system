@@ -1,6 +1,9 @@
 from django.contrib.auth import authenticate, get_user_model
 from django.db.models import Q
 from django.utils import timezone
+from django.core.cache import cache
+from django.db import transaction
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.authtoken.models import Token
@@ -11,11 +14,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import (Allocation, Application, Availability, Consent, Participant,
-                     Study, StudySession)
-from .serializers import (AllocationSerializer, ApplicationSerializer,
-                          AvailabilitySerializer, ConsentSerializer,
+                     Study, StudySession, MatchingRun, RequirementChange)
+from .serializers import (AllocationSerializer, ApplicationSerializer, MatchingRunRequestSerializer, MatchingRunSerializer,
+                          AvailabilitySerializer, ConsentSerializer, RequirementChangeSerializer, RequirementUpdateSerializer,
                           ParticipantSerializer, RegisterSerializer, StudySerializer,
                           StudySessionSerializer)
+)
 
 NOT_OWNER = "You do not own this record."
 
@@ -31,52 +35,65 @@ def require_participant(request):
         raise ValidationError("Your account has no participant profile.")
     return p
 
+from .matching import (
+    MatchingValidationError, preview_match, recommend_replacement,
+    requirement_snapshot, run_match, validate_study_requirements,
+)
 
 User = get_user_model()
+AUTHENTICATION_CLASSES = [TokenAuthentication, SessionAuthentication]
+MAX_FAILED_ATTEMPTS = 5
+LOCKOUT_SECONDS = 900
+
+
+def _require_study_owner(study, user):
+    if not user.is_authenticated or study.researcher_id != user.id:
+        raise PermissionDenied('Only the study researcher can modify or review this study.')
+
 
 class IsAdminUserRole(permissions.BasePermission):
-    """
-    Custom permission to only allow users with the 'admin' role to access certain views.
-    """
     def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.role == 'admin' and request.user.role == User.Role.ADMIN
+        return bool(
+            request.user.is_authenticated
+            and request.user.role == User.Role.ADMIN
+        )
+
 
 class PendingResearchersListview(generics.ListAPIView):
-    """
-    API view to list all researchers with is_approved=False.
-    Only accessible by users with the 'admin' role.
-    """
+    authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAdminUserRole]
     serializer_class = RegisterSerializer
 
     def get_queryset(self):
-        return User.objects.filter(role=User.Role.RESEARCHER, is_approved=False)
+        return User.objects.filter(
+            role=User.Role.RESEARCHER,
+            is_approved=False,
+        )
+
 
 class ApproveResearcherView(generics.UpdateAPIView):
-    """
-    API view to approve a researcher by setting is_approved=True.
-    Only accessible by users with the 'admin' role.
-    """
+    authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAdminUserRole]
     queryset = User.objects.filter(role=User.Role.RESEARCHER)
     lookup_field = 'id'
 
     def patch(self, request, *args, **kwargs):
-        researcher = User.objects.get(id=id, role=User.Role.RESEARCHER)
-        researcher.is_approved = True
-        researcher.save()
-        return Response(
-            {"message": f"Researcher {researcher.username} has been approved successfully."}, 
-            status=status.HTTP_200_OK
+        researcher = get_object_or_404(
+            self.get_queryset(),
+            id=kwargs.get('id'),
         )
-       
+        researcher.is_approved = True
+        researcher.save(update_fields=['is_approved'])
+        return Response({
+            'message': f'Researcher {researcher.username} has been approved successfully.'
+        })
 
 
 class StudyViewSet(viewsets.ModelViewSet):
     """Researchers manage their own studies; everyone can browse open ones."""
     queryset = Study.objects.all().order_by('-created_at')
     serializer_class = StudySerializer
-    authentication_classes = [TokenAuthentication, SessionAuthentication]
+    authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
@@ -91,40 +108,151 @@ class StudyViewSet(viewsets.ModelViewSet):
 
     # OWNERSHIP (403): only the researcher who created a study may change it.
     def perform_update(self, serializer):
-        if serializer.instance.researcher != self.request.user:
-            raise PermissionDenied(NOT_OWNER)
-        serializer.save()
+        study = self.get_object()
+        _require_study_owner(study, self.request.user)
+        previous = requirement_snapshot(study)
+        updated = serializer.save()
+        current = requirement_snapshot(updated)
+        requirement_fields = (
+            'eligibility_criteria', 'total_participants', 'experience_target'
+        )
+        if any(previous[field] != current[field] for field in requirement_fields):
+            RequirementChange.objects.create(
+                study=updated,
+                changed_by=self.request.user,
+                previous_requirements=previous,
+                new_requirements=current,
+            )
 
     def perform_destroy(self, instance):
-        if instance.researcher != self.request.user:
-            raise PermissionDenied(NOT_OWNER)
+        _require_study_owner(instance.study, self.request.user)
         instance.delete()
+    
+    @action(detail=True, methods=['post'], url_path='matching/run')
+    def matching_run(self, request, pk=None):
+        study = self.get_object()
+        _require_study_owner(study, request.user)
+        request_serializer = MatchingRunRequestSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+        try:
+            run = run_match(
+                study,
+                request.user,
+                request_serializer.validated_data['algorithm'],
+            )
+        except MatchingValidationError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            MatchingRunSerializer(run).data,
+            status=status.HTTP_201_CREATED,
+        )
 
+    @action(detail=True, methods=['get'], url_path='matching/results')
+    def matching_results(self, request, pk=None):
+        study = self.get_object()
+        _require_study_owner(study, request.user)
+        latest_run = study.matching_runs.first()
+        allocations = study.allocations.filter(
+            status__in=('suggested', 'confirmed')
+        ).select_related(
+            'participant', 'session', 'matching_run'
+        ).order_by('session__starts_at', 'allocation_id')
+        return Response({
+            'study_id': study.study_id,
+            'latest_run': (
+                MatchingRunSerializer(latest_run).data if latest_run else None
+            ),
+            'allocations': AllocationSerializer(allocations, many=True).data,
+        })
+
+    @action(detail=True, methods=['get'], url_path='matching/history')
+    def matching_history(self, request, pk=None):
+        study = self.get_object()
+        _require_study_owner(study, request.user)
+        return Response({
+            'matching_runs': MatchingRunSerializer(
+                study.matching_runs.prefetch_related(
+                    'allocations__participant', 'allocations__session'
+                ),
+                many=True,
+            ).data,
+            'requirement_changes': RequirementChangeSerializer(
+                study.requirement_changes.all(),
+                many=True,
+            ).data,
+        })
+
+    @action(detail=True, methods=['get'], url_path='matching/compare')
+    def matching_compare(self, request, pk=None):
+        study = self.get_object()
+        _require_study_owner(study, request.user)
+        try:
+            return Response({
+                'optimizer': preview_match(study, 'optimizer'),
+                'fcfs': preview_match(study, 'fcfs'),
+            })
+        except MatchingValidationError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['patch'], url_path='matching/requirements')
+    @transaction.atomic
+    def matching_requirements(self, request, pk=None):
+        study = self.get_object()
+        _require_study_owner(study, request.user)
+        request_serializer = RequirementUpdateSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+        previous = requirement_snapshot(study)
+        changed_fields = []
+        for field in (
+            'eligibility_criteria', 'total_participants', 'experience_target'
+        ):
+            if field in request_serializer.validated_data:
+                setattr(study, field, request_serializer.validated_data[field])
+                changed_fields.append(field)
+        try:
+            validate_study_requirements(study)
+        except MatchingValidationError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        study.save(update_fields=changed_fields)
+        change = RequirementChange.objects.create(
+            study=study,
+            changed_by=request.user,
+            previous_requirements=previous,
+            new_requirements=requirement_snapshot(study),
+            reason=request_serializer.validated_data.get('reason', ''),
+        )
+        return Response({
+            'study': StudySerializer(study).data,
+            'change': RequirementChangeSerializer(change).data,
+        })
 
 class StudySessionViewSet(viewsets.ModelViewSet):
     """Sessions belong to a study; only that study's researcher may touch them."""
-    queryset = StudySession.objects.all()
+    queryset = StudySession.objects.all().order_by('starts_at', 'session_id')
     serializer_class = StudySessionSerializer
-    permission_classes = [IsAuthenticated]
+    authentication_classes = AUTHENTICATION_CLASSES
+    permission_classes = [IsAuthenticatedOrReadOnly]
 
     def get_queryset(self):
-        return StudySession.objects.filter(
-            Q(study__status='open') | Q(study__researcher=self.request.user))
+        qs = StudySession.objects.all().order_by('starts_at', 'session_id')
+        if self.request.user.is_authenticated:
+            return qs.filter(Q(study__status='open') | Q(study__researcher=self.request.user))
+        return qs.filter(study__status='open')
 
     # OWNERSHIP (403): you cannot add a session to someone else's study.
     def perform_create(self, serializer):
-        if serializer.validated_data['study'].researcher != self.request.user:
-            raise PermissionDenied("You do not own the study you are adding a session to.")
+        _require_study_owner(serializer.validated_data['study'], self.request.user)
         serializer.save()
 
     def perform_update(self, serializer):
-        if serializer.instance.study.researcher != self.request.user:
-            raise PermissionDenied(NOT_OWNER)
+        session = self.get_object()
+        _require_study_owner(session.study, self.request.user)
+        new_study = serializer.validated_data.get('study', session.study)
+        _require_study_owner(new_study, self.request.user)
         serializer.save()
 
     def perform_destroy(self, instance):
-        if instance.study.researcher != self.request.user:
-            raise PermissionDenied(NOT_OWNER)
+        _require_study_owner(instance.study, self.request.user)
         instance.delete()
 
 
@@ -132,12 +260,20 @@ class ParticipantViewSet(viewsets.ModelViewSet):
     """A participant sees and edits only their own profile."""
     queryset = Participant.objects.all()
     serializer_class = ParticipantSerializer
+    authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Participant.objects.filter(user=self.request.user)
+        user = self.request.user
+        if self.request.method in permissions.SAFE_METHODS:
+            return Participant.objects.filter(
+                Q(user=user) | Q(applications__study__researcher=user)
+            ).distinct().order_by('participant_id')
+        return Participant.objects.filter(user=user).order_by('participant_id')
 
     def perform_create(self, serializer):
+        if getattr(self.request.user, 'role', None) == 'researcher':
+            raise PermissionDenied("Researchers cannot create participant profiles.")
         serializer.save(user=self.request.user)
 
     def perform_update(self, serializer):
@@ -149,8 +285,7 @@ class ParticipantViewSet(viewsets.ModelViewSet):
         if instance.user != self.request.user:
             raise PermissionDenied(NOT_OWNER)
         instance.delete()
-
-
+        
 class AvailabilityViewSet(viewsets.ModelViewSet):
     queryset = Availability.objects.all()
     serializer_class = AvailabilitySerializer
@@ -159,11 +294,20 @@ class AvailabilityViewSet(viewsets.ModelViewSet):
     # Accounts linked to a Participant profile only see/change their own slots.
     # Accounts without a linked profile (e.g. registered via /api/register/) keep the
     # original behaviour where the page sends the participant id itself.
-    def get_queryset(self):
-        if participant_of(self.request) is not None:
-            return Availability.objects.filter(participant__user=self.request.user)
-        return Availability.objects.all()
+    authentication_classes = AUTHENTICATION_CLASSES
+    permission_classes = [IsAuthenticated]
 
+    def get_queryset(self):
+        queryset = Availability.objects.all().order_by('availability_id')
+        user = self.request.user
+        if participant_of(self.request) is not None:
+            return queryset.filter(participant__user=user)
+        if self.action == 'list' and getattr(user, 'role', None) == 'researcher':
+            return queryset.filter(
+                participant__applications__study__researcher=user
+            ).distinct()
+        return queryset
+      
     def perform_create(self, serializer):
         p = participant_of(self.request)
         if p is not None:
@@ -183,11 +327,11 @@ class AvailabilityViewSet(viewsets.ModelViewSet):
             raise PermissionDenied(NOT_OWNER)
         instance.delete()
 
-
 class ConsentViewSet(viewsets.ModelViewSet):
     """Giving and withdrawing consent for a study."""
     queryset = Consent.objects.all()
     serializer_class = ConsentSerializer
+    authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
@@ -233,16 +377,17 @@ class ConsentViewSet(viewsets.ModelViewSet):
             raise PermissionDenied(NOT_OWNER)
         instance.delete()
 
-
 class ApplicationViewSet(viewsets.ModelViewSet):
     """Participants apply to studies; researchers read applications to their own studies."""
     queryset = Application.objects.all()
     serializer_class = ApplicationSerializer
+    authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Application.objects.filter(
-            Q(participant__user=self.request.user) | Q(study__researcher=self.request.user))
+        return self.queryset.filter(
+            study__researcher=self.request.user
+        ).select_related('study', 'participant').order_by('application_id')
 
     def create(self, request, *args, **kwargs):
         participant = require_participant(request)
@@ -282,31 +427,106 @@ class ApplicationViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("You can only delete your own application.")
         instance.delete()
 
-
 class AllocationViewSet(viewsets.ModelViewSet):
     """Allocation results. Visible to the study's researcher and the participant."""
     queryset = Allocation.objects.all()
     serializer_class = AllocationSerializer
+    authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Allocation.objects.filter(
-            Q(study__researcher=self.request.user) | Q(participant__user=self.request.user))
+        return self.queryset.filter(
+            study__researcher=self.request.user
+        ).select_related(
+            'study', 'participant', 'session', 'matching_run'
+        ).order_by('allocation_id')
 
     def perform_create(self, serializer):
-        if serializer.validated_data['study'].researcher != self.request.user:
-            raise PermissionDenied("You do not own this study.")
+        study = serializer.validated_data['study']
+        session = serializer.validated_data['session']
+        _require_study_owner(study, self.request.user)
+        if session.study_id != study.study_id:
+            raise ValidationError({'session': 'Session must belong to the allocation study.'})
         serializer.save()
 
     def perform_update(self, serializer):
-        if serializer.instance.study.researcher != self.request.user:
-            raise PermissionDenied(NOT_OWNER)
+        allocation = self.get_object()
+        study = serializer.validated_data.get('study', allocation.study)
+        session = serializer.validated_data.get('session', allocation.session)
+        _require_study_owner(allocation.study, self.request.user)
+        _require_study_owner(study, self.request.user)
+        if session.study_id != study.study_id:
+            raise ValidationError({'session': 'Session must belong to the allocation study.'})
         serializer.save()
 
     def perform_destroy(self, instance):
-        if instance.study.researcher != self.request.user:
-            raise PermissionDenied(NOT_OWNER)
+        _require_study_owner(instance.study, self.request.user)
         instance.delete()
+
+    def _owned_allocation(self, request, lock=False):
+        queryset = self.get_queryset()
+        if lock:
+            queryset = queryset.select_for_update()
+        allocation = get_object_or_404(queryset, pk=self.kwargs['pk'])
+        _require_study_owner(allocation.study, request.user)
+        return allocation
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def confirm(self, request, pk=None):
+        allocation = self._owned_allocation(request, lock=True)
+        if allocation.status != 'suggested':
+            return Response(
+                {'detail': 'Only suggested allocations can be confirmed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        allocation.status = 'confirmed'
+        allocation.decided_at = timezone.now()
+        allocation.save(update_fields=['status', 'decided_at'])
+        return Response(AllocationSerializer(allocation).data)
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def reject(self, request, pk=None):
+        allocation = self._owned_allocation(request, lock=True)
+        if allocation.status != 'suggested':
+            return Response(
+                {'detail': 'Only suggested allocations can be rejected.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        allocation.status = 'rejected'
+        allocation.decided_at = timezone.now()
+        allocation.save(update_fields=['status', 'decided_at'])
+        allocation.study.applications.filter(
+            participant=allocation.participant,
+            status='selected',
+        ).update(status='rejected')
+        return Response(AllocationSerializer(allocation).data)
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def withdraw(self, request, pk=None):
+        allocation = self._owned_allocation(request, lock=True)
+        if allocation.status not in ('suggested', 'confirmed'):
+            return Response(
+                {'detail': 'Only active allocations can be withdrawn.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        allocation.status = 'withdrawn'
+        allocation.decided_at = timezone.now()
+        allocation.save(update_fields=['status', 'decided_at'])
+        allocation.study.applications.filter(
+            participant=allocation.participant
+        ).update(status='withdrawn')
+        replacement, explanations = recommend_replacement(allocation, request.user)
+        allocation.refresh_from_db()
+        return Response({
+            'withdrawn_allocation': AllocationSerializer(allocation).data,
+            'replacement': (
+                AllocationSerializer(replacement).data if replacement else None
+            ),
+            'explanations': explanations,
+        })
 
 
 class RegisterView(APIView):
@@ -314,38 +534,68 @@ class RegisterView(APIView):
         username = request.data.get('username')
         email = request.data.get('email', '')
         password = request.data.get('password')
-        role = request.data.get('role', 'participant')
+        role = request.data.get('role', User.Role.PARTICIPANT)
 
         if not username or not password:
-            return Response({'error': 'Username and password are required.'}, status=status.HTTP_400_BAD_REQUEST)
-
+            return Response(
+                {'error': 'Username and password are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if User.objects.filter(username=username).exists():
-            return Response({'error': 'Username already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {'error': 'Username already exists.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        #Create the user
-        user = User.objects.create_user(username=username, email=email, password=password)
-        user.role = role
-        user.save()
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+            role=role,
+            is_approved=role == User.Role.PARTICIPANT,
+        )
+        return Response(
+            {'message': 'User registered successfully!', 'user_id': user.pk},
+            status=status.HTTP_201_CREATED,
+        )
 
-        return Response({'message': 'User registered successfully!'}, status=status.HTTP_201_CREATED)
 
 class LoginView(APIView):
     def post(self, request):
-        username = request.data.get('username')
-        password = request.data.get('password')
+        username = (request.data.get('username') or '').strip()
+        password = request.data.get('password') or ''
+        lock_key = f'login_lock:{username.lower()}'
+        attempts_key = f'login_attempts:{username.lower()}'
+
+        if username and cache.get(lock_key):
+            return Response(
+                {'error': 'Account temporarily locked due to too many failed login attempts. Try again later.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
 
         user = authenticate(username=username, password=password)
         if user is not None:
-            token, _= Token.objects.get_or_create(user=user)
-            return Response (
-                {'message': 'Login successful!',
-                 'token' : token.key,
+            cache.delete(attempts_key)
+            cache.delete(lock_key)
+            token, _ = Token.objects.get_or_create(user=user)
+            return Response({
+                'message': 'Login successful!',
+                'token': token.key,
                 'username': user.username,
                 'role': user.role,
                 'is_approved': user.is_approved,
-                },
-                status=status.HTTP_200_OK,
+            })
+
+        attempts = cache.get(attempts_key, 0) + 1
+        if attempts >= MAX_FAILED_ATTEMPTS:
+            cache.set(lock_key, True, timeout=LOCKOUT_SECONDS)
+            cache.delete(attempts_key)
+            return Response(
+                {'error': 'Too many failed login attempts. Account locked for 15 minutes.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
+        cache.set(attempts_key, attempts, timeout=LOCKOUT_SECONDS)
         return Response(
-            {'error': 'Invalid credentials'}, status=status.HTTP_400_BAD_REQUEST
+            {'error': 'Invalid credentials'},
+            status=status.HTTP_400_BAD_REQUEST,
         )
