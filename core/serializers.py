@@ -1,5 +1,8 @@
 from django.contrib.auth import authenticate, get_user_model
 from django.utils import timezone
+from .models import Study, StudySession, Participant, Availability, Application, Allocation, Consent
+
+LEVELS = [c[0] for c in Participant.LEVEL_CHOICES]
 from rest_framework import serializers
 
 from .models import (
@@ -77,6 +80,43 @@ class StudySerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['study_id', 'created_at', 'researcher']
 
+    # VALIDATION: eligibility criteria must be a list of question/answer pairs,
+    # otherwise the matching algorithm has nothing consistent to check against.
+    def validate_eligibility_criteria(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Must be a list of criteria.")
+        for item in value:
+            if not isinstance(item, dict) or 'question' not in item or 'required_answer' not in item:
+                raise serializers.ValidationError(
+                    'Each criterion needs a "question" and a "required_answer".')
+        return value
+
+    def validate_total_participants(self, value):
+        if value < 1:
+            raise serializers.ValidationError("A study needs at least 1 participant.")
+        return value
+
+    # VALIDATION: the per-level targets must add up to the total, or the study is
+    # asking for a group that cannot exist.
+    def validate(self, data):
+        targets = data.get('experience_target', getattr(self.instance, 'experience_target', None))
+        total = data.get('total_participants', getattr(self.instance, 'total_participants', None))
+        if not isinstance(targets, dict) or not targets:
+            raise serializers.ValidationError(
+                {'experience_target': "Must be an object like {'beginner': 10, 'expert': 5}."})
+        for level, count in targets.items():
+            if level not in LEVELS:
+                raise serializers.ValidationError(
+                    {'experience_target': f"'{level}' is not a valid level. Use one of {LEVELS}."})
+            if not isinstance(count, int) or count < 0:
+                raise serializers.ValidationError(
+                    {'experience_target': f"Target for '{level}' must be a whole number of 0 or more."})
+        if total is not None and sum(targets.values()) != total:
+            raise serializers.ValidationError(
+                {'experience_target': f"Targets add up to {sum(targets.values())} "
+                                      f"but total_participants is {total}."})
+        return data
+
 
 class StudySessionSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
@@ -91,24 +131,43 @@ class StudySessionSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['session_id']
 
+    # VALIDATION: a session must end after it starts and must have room for someone.
+    def validate(self, data):
+        starts = data.get('starts_at', getattr(self.instance, 'starts_at', None))
+        ends = data.get('ends_at', getattr(self.instance, 'ends_at', None))
+        if starts and ends and ends <= starts:
+            raise serializers.ValidationError({'ends_at': "Session must end after it starts."})
+        if data.get('max_participants', 1) < 1:
+            raise serializers.ValidationError(
+                {'max_participants': "A session needs room for at least 1 participant."})
+        return data
+
 
 class ParticipantSerializer(serializers.ModelSerializer):
     class Meta:
         model = Participant
         fields = '__all__'
-        read_only_fields = ['participant_id']
+        read_only_fields = ['participant_id', 'user']
+
 
 
 class AvailabilitySerializer(serializers.ModelSerializer):
     def validate(self, attrs):
-        start = attrs.get('start_time', getattr(self.instance, 'start_time', None))
-        end = attrs.get('end_time', getattr(self.instance, 'end_time', None))
-        participant = attrs.get('participant', getattr(self.instance, 'participant', None))
+        start = data.get('start_time', getattr(self.instance, 'start_time', None))
+        end = data.get('end_time', getattr(self.instance, 'end_time', None))
+        now = timezone.now()
 
         if start and start < timezone.now():
             raise serializers.ValidationError({'start_time': 'Start time cannot be in the past.'})
         if start and end and end <= start:
             raise serializers.ValidationError({'end_time': 'Must be after start_time.'})
+        if start and end and end <= start:
+            raise serializers.ValidationError({'end_time': "Must be after start_time."})
+            
+        participant = data.get('participant', getattr(self.instance, 'participant', None))
+        request = self.context.get('request')
+        if request is not None and getattr(request.user, 'participant', None) is not None:
+            participant = request.user.participant
 
         if participant and start and end:
             overlapping = Availability.objects.filter(
@@ -128,7 +187,6 @@ class AvailabilitySerializer(serializers.ModelSerializer):
         model = Availability
         fields = '__all__'
         read_only_fields = ['availability_id']
-
 
 class ApplicationSerializer(serializers.ModelSerializer):
     class Meta:
@@ -153,26 +211,47 @@ class AllocationSerializer(serializers.ModelSerializer):
         ]
 
 
-class MatchingRunSerializer(serializers.ModelSerializer):
-    allocations = AllocationSerializer(many=True, read_only=True)
-
+class ApplicationSerializer(serializers.ModelSerializer):
+    participant_name = serializers.CharField(source='participant.name', read_only=True)
+    study_title = serializers.CharField(source='study.title', read_only=True)
+    
     class Meta:
         model = MatchingRun
         fields = '__all__'
+        read_only_fields = ['application_id', 'applied_at']
+    
+class MatchingRunSerializer(serializers.ModelSerializer):
+    allocations = AllocationSerializer(many=True, read_only=True)
+    read_only_fields = ['application_id', 'applied_at', 'participant', 'status']
+
+    def validate_eligibility_answers(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError(
+                "Must be an object mapping each question to the participant's answer.")
+        return value
+
+
+class AllocationSerializer(serializers.ModelSerializer):
         read_only_fields = [
             'run_id', 'study', 'created_by', 'requirement_snapshot',
             'result_summary', 'explanations', 'created_at', 'allocations',
         ]
 
-
 class RequirementChangeSerializer(serializers.ModelSerializer):
     class Meta:
         model = RequirementChange
         fields = '__all__'
-        read_only_fields = (
-            'change_id', 'study', 'changed_by', 'previous_requirements',
-            'new_requirements', 'reason', 'changed_at',
-        )
+        read_only_fields = ['allocation_id']
+
+
+class ConsentSerializer(serializers.ModelSerializer):
+    study_title = serializers.CharField(source='study.title', read_only=True)
+    is_active = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = Consent
+        fields = '__all__'
+        read_only_fields = ['consent_id', 'granted_at', 'withdrawn_at', 'participant']
 
 
 class MatchingRunRequestSerializer(serializers.Serializer):

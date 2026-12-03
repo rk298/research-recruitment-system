@@ -60,7 +60,9 @@ class StudySession(models.Model):
     study = models.ForeignKey(Study, on_delete=models.CASCADE, related_name='sessions')
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
-    max_participants = models.PositiveIntegerField(help_text='Maximum number of participants for this session')
+    max_participants = models.PositiveIntegerField(help_text="Maximum number of participants for this session")
+    # ACCESSIBILITY: matched against Participant.requires_accessible_venue.
+    is_accessible = models.BooleanField(default=True, help_text="Venue is step-free / accessible")
 
     def __str__(self):
         return f'{self.study.title} - {self.starts_at}'
@@ -72,9 +74,17 @@ class Participant(models.Model):
     ]
 
     participant_id = models.AutoField(primary_key=True)
+    # Links the participant profile to a login account, so "my applications" and
+    # consent can be tied to whoever is signed in. Null for seeded/demo rows.
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='participant',
+                                null=True, blank=True)
     name = models.CharField(max_length=255)
     email = models.EmailField(unique=True)
     level = models.CharField(max_length=20, choices=LEVEL_CHOICES)
+    # ACCESSIBILITY: recorded on the profile so researchers can see needs up front.
+    requires_accessible_venue = models.BooleanField(default=False)
+    accessibility_needs = models.TextField(blank=True, default='',
+                                           help_text="Any adjustments the participant needs")
 
     def __str__(self):
         return f'{self.name} ({self.level})'
@@ -140,6 +150,29 @@ class Allocation(models.Model):
         ]
 
     def __str__(self):
+        return f"Allocation {self.allocation_id} - {self.participant.name} -> Session{self.session_id}"
+
+# Consent model
+# A participant must give consent for a study before they are allowed to apply to it.
+# Consent can be withdrawn later; we keep the row and stamp withdrawn_at so there is
+# an audit trail rather than deleting it.
+class Consent(models.Model):
+    consent_id = models.AutoField(primary_key=True)
+    study = models.ForeignKey(Study, on_delete=models.CASCADE, related_name='consents')
+    participant = models.ForeignKey(Participant, on_delete=models.CASCADE, related_name='consents')
+    granted_at = models.DateTimeField(auto_now_add=True)
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = ('study', 'participant')  # one consent record per study per participant
+
+    @property
+    def is_active(self):
+        return self.withdrawn_at is None
+
+    def __str__(self):
+        state = 'active' if self.is_active else 'withdrawn'
+        return f"Consent {self.participant.name} -> {self.study.title} ({state})"
         return f'Allocation {self.allocation_id} - {self.participant.name} -> Session{self.session_id}'
 
 

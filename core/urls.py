@@ -1,6 +1,8 @@
-from django.urls import path, include
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from .views import StudyViewSet, StudySessionViewSet, ParticipantViewSet, AvailabilityViewSet, ApplicationViewSet, AllocationViewSet, RegisterView, LoginView, PendingResearchersListview, ApproveResearcherView
+from .views import (AllocationViewSet, ApplicationViewSet, AvailabilityViewSet,
+                    ConsentViewSet, LoginView, ParticipantViewSet, RegisterView,
+                    StudySessionViewSet, StudyViewSet, PendingResearchersListview, ApproveResearcherView)
 
 router = DefaultRouter()
 router.register(r'studies', StudyViewSet)
@@ -9,6 +11,7 @@ router.register(r'participants', ParticipantViewSet)
 router.register(r'availabilities', AvailabilityViewSet)
 router.register(r'applications', ApplicationViewSet)
 router.register(r'allocations', AllocationViewSet)
+router.register(r'consents', ConsentViewSet)
 
 urlpatterns = [
     path('', include(router.urls)),

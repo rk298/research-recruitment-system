@@ -10,9 +10,12 @@ import ResetPassword from './pages/ResetPassword';
 import ForgotPassword from './pages/ForgotPassword';
 import Sessiontimeout from './components/SessionTimeout';
 import ParticipantDashboard from './pages/ParticipantDashboard';
+import BrowseStudies from './pages/BrowseStudies';
+import CreateStudy from './pages/CreateStudy';
+import Consent from './pages/Consent';
+import MyApplications from './pages/MyApplications';
 import Accessibility from './pages/Accessibility';
 import Applicants from './pages/Applicants';
-import CreateStudy from './pages/CreateStudy';
 import Dashboard from './pages/Dashboard';
 import MatchingResults from './pages/MatchingResults';
 import Settings from './pages/Settings';
@@ -71,6 +74,10 @@ export default function App() {
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/participant-dashboard" element={<ParticipantDashboard />} />
+          <Route path="/studies" element={<BrowseStudies />} />
+          <Route path="/studies/new" element={<CreateStudy />} />
+          <Route path="/consent" element={<Consent />} />
+          <Route path="/my-applications" element={<MyApplications />} />
         </Routes>
       </Layout>
     </Router>

@@ -158,4 +158,14 @@ MAILERS = {
 }
 
 AUTH_USER_MODEL = 'core.CustomUser'
+CORS_ALLOW_ALL_ORIGINS = True
+
+# Token login (team frontend) and session login (admin / browsable API) both work.
+# Each viewset sets its own permission_classes, so no global default is forced.
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+}
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

@@ -1,32 +1,44 @@
 from django.contrib.auth import authenticate, get_user_model
+from django.db.models import Q
+from django.utils import timezone
 from django.core.cache import cache
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
+from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
-from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.authtoken.models import Token
+
+from .models import (Allocation, Application, Availability, Consent, Participant,
+                     Study, StudySession, MatchingRun, RequirementChange)
+from .serializers import (AllocationSerializer, ApplicationSerializer, MatchingRunRequestSerializer, MatchingRunSerializer,
+                          AvailabilitySerializer, ConsentSerializer, RequirementChangeSerializer, RequirementUpdateSerializer,
+                          ParticipantSerializer, RegisterSerializer, StudySerializer,
+                          StudySessionSerializer)
+)
+
+NOT_OWNER = "You do not own this record."
+
+
+def participant_of(request):
+    """The Participant profile of whoever is logged in, or None."""
+    return getattr(request.user, 'participant', None)
+
+
+def require_participant(request):
+    p = participant_of(request)
+    if p is None:
+        raise ValidationError("Your account has no participant profile.")
+    return p
 
 from .matching import (
     MatchingValidationError, preview_match, recommend_replacement,
     requirement_snapshot, run_match, validate_study_requirements,
 )
-from .models import (
-    Allocation, Application, Availability, MatchingRun, Participant,
-    RequirementChange, Study, StudySession,
-)
-from .serializers import (
-    AllocationSerializer, ApplicationSerializer, AvailabilitySerializer,
-    MatchingRunRequestSerializer, MatchingRunSerializer, ParticipantSerializer,
-    RegisterSerializer, RequirementChangeSerializer, RequirementUpdateSerializer,
-    StudySerializer, StudySessionSerializer,
-)
-
 
 User = get_user_model()
 AUTHENTICATION_CLASSES = [TokenAuthentication, SessionAuthentication]
@@ -78,14 +90,23 @@ class ApproveResearcherView(generics.UpdateAPIView):
 
 
 class StudyViewSet(viewsets.ModelViewSet):
+    """Researchers manage their own studies; everyone can browse open ones."""
     queryset = Study.objects.all().order_by('-created_at')
     serializer_class = StudySerializer
     authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAuthenticated]
 
+    def get_queryset(self):
+        qs = Study.objects.all().order_by('-created_at')
+        if self.request.query_params.get('mine') == '1':
+            return qs.filter(researcher=self.request.user)
+        # browsing: open studies, plus your own whatever their status
+        return qs.filter(Q(status='open') | Q(researcher=self.request.user))
+
     def perform_create(self, serializer):
         serializer.save(researcher=self.request.user)
 
+    # OWNERSHIP (403): only the researcher who created a study may change it.
     def perform_update(self, serializer):
         study = self.get_object()
         _require_study_owner(study, self.request.user)
@@ -104,9 +125,9 @@ class StudyViewSet(viewsets.ModelViewSet):
             )
 
     def perform_destroy(self, instance):
-        _require_study_owner(instance, self.request.user)
+        _require_study_owner(instance.study, self.request.user)
         instance.delete()
-
+    
     @action(detail=True, methods=['post'], url_path='matching/run')
     def matching_run(self, request, pk=None):
         study = self.get_object()
@@ -205,13 +226,20 @@ class StudyViewSet(viewsets.ModelViewSet):
             'change': RequirementChangeSerializer(change).data,
         })
 
-
 class StudySessionViewSet(viewsets.ModelViewSet):
+    """Sessions belong to a study; only that study's researcher may touch them."""
     queryset = StudySession.objects.all().order_by('starts_at', 'session_id')
     serializer_class = StudySessionSerializer
     authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAuthenticatedOrReadOnly]
 
+    def get_queryset(self):
+        qs = StudySession.objects.all().order_by('starts_at', 'session_id')
+        if self.request.user.is_authenticated:
+            return qs.filter(Q(study__status='open') | Q(study__researcher=self.request.user))
+        return qs.filter(study__status='open')
+
+    # OWNERSHIP (403): you cannot add a session to someone else's study.
     def perform_create(self, serializer):
         _require_study_owner(serializer.validated_data['study'], self.request.user)
         serializer.save()
@@ -228,36 +256,129 @@ class StudySessionViewSet(viewsets.ModelViewSet):
         instance.delete()
 
 
-class ParticipantViewSet(viewsets.ReadOnlyModelViewSet):
+class ParticipantViewSet(viewsets.ModelViewSet):
+    """A participant sees and edits only their own profile."""
     queryset = Participant.objects.all()
     serializer_class = ParticipantSerializer
     authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return self.queryset.filter(
-            applications__study__researcher=self.request.user
-        ).distinct().order_by('participant_id')
+        user = self.request.user
+        if self.request.method in permissions.SAFE_METHODS:
+            return Participant.objects.filter(
+                Q(user=user) | Q(applications__study__researcher=user)
+            ).distinct().order_by('participant_id')
+        return Participant.objects.filter(user=user).order_by('participant_id')
 
+    def perform_create(self, serializer):
+        if getattr(self.request.user, 'role', None) == 'researcher':
+            raise PermissionDenied("Researchers cannot create participant profiles.")
+        serializer.save(user=self.request.user)
 
+    def perform_update(self, serializer):
+        if serializer.instance.user != self.request.user:
+            raise PermissionDenied(NOT_OWNER)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if instance.user != self.request.user:
+            raise PermissionDenied(NOT_OWNER)
+        instance.delete()
+        
 class AvailabilityViewSet(viewsets.ModelViewSet):
     queryset = Availability.objects.all()
     serializer_class = AvailabilitySerializer
+    permission_classes = [IsAuthenticated]
+
+    # Accounts linked to a Participant profile only see/change their own slots.
+    # Accounts without a linked profile (e.g. registered via /api/register/) keep the
+    # original behaviour where the page sends the participant id itself.
     authentication_classes = AUTHENTICATION_CLASSES
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = self.queryset.order_by('availability_id')
-        if self.action == 'list':
+        queryset = Availability.objects.all().order_by('availability_id')
+        user = self.request.user
+        if participant_of(self.request) is not None:
+            return queryset.filter(participant__user=user)
+        if self.action == 'list' and getattr(user, 'role', None) == 'researcher':
             return queryset.filter(
-                participant__applications__study__researcher=self.request.user
+                participant__applications__study__researcher=user
             ).distinct()
-        # Participant ownership/consent is not modelled yet. Keeping detail CRUD
-        # preserves the existing availability API without inventing that relation.
         return queryset
+      
+    def perform_create(self, serializer):
+        p = participant_of(self.request)
+        if p is not None:
+            serializer.save(participant=p)
+        else:
+            serializer.save()
 
+    def perform_update(self, serializer):
+        owner = serializer.instance.participant.user
+        if owner is not None and owner != self.request.user:
+            raise PermissionDenied(NOT_OWNER)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        owner = instance.participant.user
+        if owner is not None and owner != self.request.user:
+            raise PermissionDenied(NOT_OWNER)
+        instance.delete()
+
+class ConsentViewSet(viewsets.ModelViewSet):
+    """Giving and withdrawing consent for a study."""
+    queryset = Consent.objects.all()
+    serializer_class = ConsentSerializer
+    authentication_classes = AUTHENTICATION_CLASSES
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Consent.objects.filter(
+            Q(participant__user=self.request.user) | Q(study__researcher=self.request.user))
+
+    def create(self, request, *args, **kwargs):
+        """Give consent. Re-giving after a withdrawal reactivates the same record."""
+        participant = require_participant(request)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        study = serializer.validated_data['study']
+
+        existing = Consent.objects.filter(study=study, participant=participant).first()
+        if existing:
+            if existing.is_active:
+                return Response(self.get_serializer(existing).data, status=status.HTTP_200_OK)
+            existing.withdrawn_at = None   # consent given again
+            existing.save()
+            return Response(self.get_serializer(existing).data, status=status.HTTP_200_OK)
+
+        consent = serializer.save(participant=participant)
+        return Response(self.get_serializer(consent).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'])
+    def withdraw(self, request, pk=None):
+        """Withdraw consent. Any application to that study is withdrawn with it."""
+        consent = self.get_object()
+        # OWNERSHIP (403): only the participant may withdraw their own consent.
+        if consent.participant.user != request.user:
+            raise PermissionDenied("You can only withdraw your own consent.")
+        if not consent.is_active:
+            return Response({'detail': 'Consent is already withdrawn.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        consent.withdrawn_at = timezone.now()
+        consent.save()
+        Application.objects.filter(study=consent.study, participant=consent.participant)\
+                           .exclude(status='withdrawn').update(status='withdrawn')
+        return Response(self.get_serializer(consent).data)
+
+    def perform_destroy(self, instance):
+        if instance.participant.user != self.request.user:
+            raise PermissionDenied(NOT_OWNER)
+        instance.delete()
 
 class ApplicationViewSet(viewsets.ModelViewSet):
+    """Participants apply to studies; researchers read applications to their own studies."""
     queryset = Application.objects.all()
     serializer_class = ApplicationSerializer
     authentication_classes = AUTHENTICATION_CLASSES
@@ -268,19 +389,46 @@ class ApplicationViewSet(viewsets.ModelViewSet):
             study__researcher=self.request.user
         ).select_related('study', 'participant').order_by('application_id')
 
-    def perform_create(self, serializer):
-        _require_study_owner(serializer.validated_data['study'], self.request.user)
-        serializer.save()
+    def create(self, request, *args, **kwargs):
+        participant = require_participant(request)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        study = serializer.validated_data['study']
 
+        if study.status != 'open':
+            return Response({'detail': 'This study is not open for applications.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # CONSENT GATE: no application without active consent for this study.
+        consent = Consent.objects.filter(study=study, participant=participant).first()
+        if consent is None or not consent.is_active:
+            return Response(
+                {'detail': 'You must give consent for this study before applying.'},
+                status=status.HTTP_400_BAD_REQUEST)
+
+        # DUPLICATE CHECK (409): one application per participant per study.
+        if Application.objects.filter(study=study, participant=participant).exists():
+            return Response({'detail': 'You have already applied to this study.'},
+                            status=status.HTTP_409_CONFLICT)
+
+        application = serializer.save(participant=participant)
+        return Response(self.get_serializer(application).data,
+                        status=status.HTTP_201_CREATED)
+
+    # OWNERSHIP (403): the applicant may edit their own; the researcher may triage.
     def perform_update(self, serializer):
-        application = self.get_object()
-        _require_study_owner(application.study, self.request.user)
-        new_study = serializer.validated_data.get('study', application.study)
-        _require_study_owner(new_study, self.request.user)
+        app = serializer.instance
+        if app.participant.user != self.request.user and app.study.researcher != self.request.user:
+            raise PermissionDenied(NOT_OWNER)
         serializer.save()
 
+    def perform_destroy(self, instance):
+        if instance.participant.user != self.request.user:
+            raise PermissionDenied("You can only delete your own application.")
+        instance.delete()
 
 class AllocationViewSet(viewsets.ModelViewSet):
+    """Allocation results. Visible to the study's researcher and the participant."""
     queryset = Allocation.objects.all()
     serializer_class = AllocationSerializer
     authentication_classes = AUTHENTICATION_CLASSES
@@ -310,6 +458,10 @@ class AllocationViewSet(viewsets.ModelViewSet):
         if session.study_id != study.study_id:
             raise ValidationError({'session': 'Session must belong to the allocation study.'})
         serializer.save()
+
+    def perform_destroy(self, instance):
+        _require_study_owner(instance.study, self.request.user)
+        instance.delete()
 
     def _owned_allocation(self, request, lock=False):
         queryset = self.get_queryset()
