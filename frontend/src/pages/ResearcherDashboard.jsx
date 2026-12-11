@@ -126,6 +126,57 @@ export default function ResearcherDashboard() {
       return;
     }
 
+    const parsedEligibility = eligibilityCriteria
+      .split(/[,\n]/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .map((item) => {
+        const [q, a] = item.split(/[=:]/).map((part) => part.trim());
+        return {
+          question: q,
+          required_answer: a || 'yes',
+        };
+      });
+
+    if (parsedEligibility.length === 0) {
+      setError('Enter at least one eligibility criterion.');
+      return;
+    }
+
+    let parsedExperienceTarget = null;
+    const rawExp = experienceTarget.trim();
+
+    if (rawExp.startsWith('{')) {
+      try {
+        parsedExperienceTarget = JSON.parse(rawExp);
+      } catch {
+        setError('Experience target JSON is invalid. Example: {"beginner": 2, "expert": 2}');
+        return;
+      }
+    } else if (rawExp) {
+      const obj = {};
+      for (const pair of rawExp.split(',').map((p) => p.trim()).filter(Boolean)) {
+        const [level, count] = pair.split(/[:=]/).map((s) => s.trim());
+        const num = Number(count);
+        if (!level || Number.isNaN(num)) {
+          setError('Experience target must look like {"beginner": 2, "expert": 2} or beginner: 2, expert: 2');
+          return;
+        }
+        obj[level.toLowerCase()] = num;
+      }
+      parsedExperienceTarget = obj;
+    }
+
+    if (
+      !parsedExperienceTarget ||
+      typeof parsedExperienceTarget !== 'object' ||
+      Array.isArray(parsedExperienceTarget) ||
+      Object.keys(parsedExperienceTarget).length === 0
+    ) {
+      setError('Experience target must be a non-empty object like {"beginner": 2, "expert": 2}.');
+      return;
+    }
+
     try {
       const response = await fetch(`${API_BASE}/studies/`, {
         method: 'POST',
@@ -133,11 +184,11 @@ export default function ResearcherDashboard() {
         body: JSON.stringify({
           title,
           description,
-          duration_minutes: duration,
-          reward_amount: reward,
-          eligibility_criteria: eligibilityCriteria,
-          total_participants: totalParticipants,
-          experience_target: experienceTarget,
+          duration_minutes: Number(duration),
+          reward_amount: Number(reward),
+          eligibility_criteria: parsedEligibility,
+          total_participants: Number(totalParticipants),
+          experience_target: parsedExperienceTarget,
           min_age: Number(minAge),
           max_age: Number(maxAge),
           location: studyLocation,
@@ -202,17 +253,16 @@ export default function ResearcherDashboard() {
 
   if (!token || role !== 'researcher' || isApproved !== 'true') {
     return (
-      <main className="app-main">
-        <div className="box">
-          <h2>Access Restricted</h2>
-          <p className="small-note">
-            This dashboard is restricted to approved researcher accounts. If you have recently
-            registered, please wait for admin approval.
-          </p>
-        </div>
-      </main>
-    );
-  }
+    <div className="panel">
+      <p className="eyebrow">ACCESS</p>
+      <h2>Access Restricted</h2>
+      <p className="muted">
+        This dashboard is restricted to approved researcher accounts. If you have recently
+        registered, please wait for admin approval.
+      </p>
+    </div>
+  );
+}
 
   const scopedApplicants = currentStudy
     ? applicants.filter(
@@ -232,486 +282,436 @@ export default function ResearcherDashboard() {
 
   const selectedPeople = scopedApplicants.filter((p) => selectedIds.includes(p.id));
   const eligibleCount = scopedApplicants.filter(isEligible).length;
-
+  
   return (
-    <div>
-      <header className="app-header">
+    <>
+      <div className="page-heading">
         <div>
-          <h1>Research Participant App</h1>
-          <p>Helps researchers review applications and choose participants.</p>
+          <p className="eyebrow">RESEARCHER WORKSPACE</p>
+          <h1>Researcher Dashboard</h1>
+          <p className="muted">
+            Review studies, filter applicants, and manage participant selection.
+          </p>
         </div>
-      </header>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => setActiveTab('study')}
+          >
+            Create a study
+          </button>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => setActiveTab('applicants')}
+          >
+            View applicants
+          </button>
+        </div>
+      </div>
 
-      <nav className="app-nav" aria-label="Main menu">
-        <button
-          className={activeTab === 'dashboard' ? 'active' : ''}
-          onClick={() => {
-            setActiveTab('dashboard');
-            setOpenApplicant(null);
-          }}
-        >
-          Dashboard
-        </button>
-        <button
-          className={activeTab === 'study' ? 'active' : ''}
-          onClick={() => {
-            setActiveTab('study');
-            setOpenApplicant(null);
-          }}
-        >
-          Create study
-        </button>
-        <button
-          className={activeTab === 'applicants' ? 'active' : ''}
-          onClick={() => {
-            setActiveTab('applicants');
-            setOpenApplicant(null);
-          }}
-        >
-          Applicants
-        </button>
-        <button
-          className={activeTab === 'selected' ? 'active' : ''}
-          onClick={() => {
-            setActiveTab('selected');
-            setOpenApplicant(null);
-          }}
-        >
-          Selected participants
-        </button>
-      </nav>
+      {message && (
+        <div className="alert" role="status">
+          {message}
+        </div>
+      )}
+      {error && (
+        <div className="alert" role="alert">
+          {error}
+        </div>
+      )}
 
-      <main className="app-main">
-        {message && (
-          <div className="box status good" role="status">
-            {message}
+      {/* DASHBOARD TAB */}
+      {activeTab === 'dashboard' && (
+        <section>
+          <div className="panel" style={{ marginBottom: '1.25rem' }}>
+            <h2>Overview</h2>
+            <p className="muted">
+              Welcome, Researcher. Use this page to get an overview of your studies and applicants.
+            </p>
           </div>
-        )}
-        {error && (
-          <div className="box status bad" role="alert">
-            {error}
+
+          <div className="card-grid" aria-label="Dashboard summary">
+            <article className="study-card">
+              <div className="section-top">
+                <span className="tag">Studies</span>
+              </div>
+              <h2>{studies.length}</h2>
+              <p className="muted">Active studies</p>
+            </article>
+
+            <article className="study-card">
+              <div className="section-top">
+                <span className="tag">Applicants</span>
+              </div>
+              <h2>{scopedApplicants.length}</h2>
+              <p className="muted">Total applicants</p>
+            </article>
+
+            <article className="study-card">
+              <div className="section-top">
+                <span className="tag">Eligibility</span>
+              </div>
+              <h2>{eligibleCount}</h2>
+              <p className="muted">Meet criteria</p>
+            </article>
+
+            <article className="study-card">
+              <div className="section-top">
+                <span className="tag">Allocation</span>
+              </div>
+              <h2>{selectedPeople.length}</h2>
+              <p className="muted">Selected participants</p>
+            </article>
           </div>
-        )}
+        </section>
+      )}
 
-        {/* DASHBOARD TAB */}
-        {activeTab === 'dashboard' && (
-          <section>
-            <h2>Dashboard</h2>
+      {/* CREATE STUDY TAB */}
+      {activeTab === 'study' && (
+        <section>
+          <div className="panel form-panel">
+            <p className="eyebrow">STUDY MANAGEMENT</p>
+            <h2>Create a study</h2>
+            <p className="muted">
+              Enter the study details and participant criteria.
+            </p>
 
-            <div className="box">
-              <p>Welcome, Researcher.</p>
-              <p className="small-note">
-                Use this page to get an overview of your studies and applicants.
-              </p>
-              <button
-                className="btn primary"
-                style={{ marginRight: '8px' }}
-                onClick={() => setActiveTab('study')}
+            <form onSubmit={handleCreateStudy}>
+              <div className="form-row">
+                <div className="field">
+                  <label htmlFor="studyTitle">Study title</label>
+                  <input
+                    id="studyTitle"
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="studyDuration">Duration (minutes)</label>
+                  <input
+                    id="studyDuration"
+                    type="number"
+                    min="1"
+                    value={duration}
+                    onChange={(e) => setDuration(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="field">
+                  <label htmlFor="studyDescription">Description</label>
+                  <textarea
+                    id="studyDescription"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="field">
+                  <label htmlFor="studyReward">Reward amount (£)</label>
+                  <input
+                    id="studyReward"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={reward}
+                    onChange={(e) => setReward(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="totalParticipants">Total participants</label>
+                  <input
+                    id="totalParticipants"
+                    type="number"
+                    min="1"
+                    value={totalParticipants}
+                    onChange={(e) => setTotalParticipants(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="field">
+                  <label htmlFor="eligibilityCriteria">Eligibility criteria</label>
+                  <input
+                    id="eligibilityCriteria"
+                    type="text"
+                    value={eligibilityCriteria}
+                    onChange={(e) => setEligibilityCriteria(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="experienceTarget">Experience target</label>
+                  <input
+                    id="experienceTarget"
+                    type="text"
+                    value={experienceTarget}
+                    onChange={(e) => setExperienceTarget(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="field">
+                  <label htmlFor="minAge">Minimum age</label>
+                  <input
+                    id="minAge"
+                    type="number"
+                    min="16"
+                    max="100"
+                    value={minAge}
+                    onChange={(e) => setMinAge(e.target.value)}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="maxAge">Maximum age</label>
+                  <input
+                    id="maxAge"
+                    type="number"
+                    min="16"
+                    max="100"
+                    value={maxAge}
+                    onChange={(e) => setMaxAge(e.target.value)}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="studyLocation">Preferred location</label>
+                  <select
+                    id="studyLocation"
+                    value={studyLocation}
+                    onChange={(e) => setStudyLocation(e.target.value)}
+                  >
+                    <option>Any</option>
+                    <option>London</option>
+                    <option>Newcastle</option>
+                    <option>Manchester</option>
+                    <option>Durham</option>
+                  </select>
+                </div>
+              </div>
+
+              <button className="btn primary" type="submit">
+                Publish Study
+              </button>
+            </form>
+          </div>
+        </section>
+      )}
+
+      {/* APPLICANTS TAB */}
+      {activeTab === 'applicants' && (
+        <section>
+          <div className="panel" style={{ marginBottom: '1.25rem' }}>
+            <p className="eyebrow">RECRUITMENT</p>
+            <h2>Applicants</h2>
+            <p className="muted">
+              Search applicants and filter by location or eligibility.
+            </p>
+
+            <div className="filters">
+              <input
+                type="search"
+                placeholder="Search by name"
+                value={searchBox}
+                onChange={(e) => setSearchBox(e.target.value)}
+              />
+
+              <select
+                aria-label="Filter by location"
+                value={locationFilter}
+                onChange={(e) => setLocationFilter(e.target.value)}
               >
-                Create a study
-              </button>
-              <button className="btn" onClick={() => setActiveTab('applicants')}>
-                View applicants
-              </button>
+                <option value="Any">All locations</option>
+                <option>London</option>
+                <option>Newcastle</option>
+                <option>Manchester</option>
+                <option>Durham</option>
+              </select>
+
+              <select
+                aria-label="Filter by eligibility"
+                value={eligibilityFilter}
+                onChange={(e) => setEligibilityFilter(e.target.value)}
+              >
+                <option value="All">All applicants</option>
+                <option value="Eligible">Meets criteria</option>
+                <option value="Ineligible">Does not meet criteria</option>
+              </select>
             </div>
 
-            <div className="stats">
-              <div className="stat">
-                Active studies
-                <strong>{studies.length}</strong>
-              </div>
-              <div className="stat">
-                Applicants
-                <strong>{scopedApplicants.length}</strong>
-              </div>
-              <div className="stat">
-                Meet criteria
-                <strong>{eligibleCount}</strong>
-              </div>
-              <div className="stat">
-                Selected
-                <strong>{selectedPeople.length}</strong>
-              </div>
-            </div>
-
-            {currentStudy ? (
-              <div className="box">
-                <h3>Current study</h3>
-                {studies.length > 1 && (
-                  <div className="field" style={{ maxWidth: '320px', marginBottom: '10px' }}>
-                    <label htmlFor="activeStudySelect">Switch study</label>
-                    <select
-                      id="activeStudySelect"
-                      value={currentStudy.id ?? currentStudy.study_id}
-                      onChange={(e) => setSelectedStudyId(Number(e.target.value))}
-                    >
-                      {studies.map((s) => {
-                        const sid = s.id ?? s.study_id;
-                        return (
-                          <option key={sid} value={sid}>
-                            {s.title}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-                )}
-                <p>
-                  <strong>{currentStudy.title}</strong>
-                </p>
-                <p className="small-note">{currentStudy.description}</p>
-                <p className="small-note">
-                  Duration: {currentStudy.duration_minutes} mins | Reward: £
-                  {currentStudy.reward_amount}
-                </p>
+            {filteredApplicants.length > 0 ? (
+              <div className="table-wrap">
+                <table className="proto-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Age</th>
+                      <th>Location</th>
+                      <th>Availability</th>
+                      <th>Eligibility</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredApplicants.map((person) => {
+                      const eligible = isEligible(person);
+                      const chosen = selectedIds.includes(person.id);
+                      return (
+                        <tr key={person.id}>
+                          <td>{person.name}</td>
+                          <td>{person.age}</td>
+                          <td>{person.location}</td>
+                          <td>{person.availability}</td>
+                          <td>
+                            <span className="tag">
+                              {eligible ? 'Meets criteria' : 'Does not meet criteria'}
+                            </span>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn secondary"
+                              style={{ marginRight: '6px' }}
+                              onClick={() => setOpenApplicant(person)}
+                            >
+                              View
+                            </button>
+                            {chosen && <span className="muted">Selected</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             ) : (
-              <p className="empty">No studies posted yet.</p>
+              <p className="muted">No applicants match your search.</p>
             )}
-          </section>
-        )}
+          </div>
 
-        {/* CREATE STUDY TAB */}
-        {activeTab === 'study' && (
-          <section>
-            <h2>Create a study</h2>
-
-            <div className="box">
-              <p className="small-note">
-                Enter the study details and participant criteria.
-              </p>
-
-              <form onSubmit={handleCreateStudy}>
-                <div className="form-row">
-                  <div className="field">
-                    <label htmlFor="studyTitle">Study title</label>
-                    <input
-                      id="studyTitle"
-                      type="text"
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="studyDuration">Duration (minutes)</label>
-                    <input
-                      id="studyDuration"
-                      type="number"
-                      min="1"
-                      value={duration}
-                      onChange={(e) => setDuration(e.target.value)}
-                      required
-                    />
-                  </div>
+          {openApplicant && (
+            <div className="panel">
+              <h3>Applicant profile</h3>
+              <div className="profile-grid">
+                <div>
+                  <p>
+                    <strong>Name:</strong> {openApplicant.name}
+                  </p>
+                  <p>
+                    <strong>Age:</strong> {openApplicant.age}
+                  </p>
+                  <p>
+                    <strong>Location:</strong> {openApplicant.location}
+                  </p>
                 </div>
-
-                <div className="form-row">
-                  <div className="field">
-                    <label htmlFor="studyDescription">Description</label>
-                    <textarea
-                      id="studyDescription"
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      required
-                    />
-                  </div>
+                <div>
+                  <p>
+                    <strong>Availability:</strong> {openApplicant.availability}
+                  </p>
+                  <p>
+                    <strong>Experience:</strong> {openApplicant.experience}
+                  </p>
+                  <p>
+                    <strong>Eligibility:</strong>{' '}
+                    {isEligible(openApplicant) ? 'Meets criteria' : 'Does not meet criteria'}
+                  </p>
                 </div>
-
-                <div className="form-row">
-                  <div className="field">
-                    <label htmlFor="studyReward">Reward amount (£)</label>
-                    <input
-                      id="studyReward"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={reward}
-                      onChange={(e) => setReward(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="totalParticipants">Total participants</label>
-                    <input
-                      id="totalParticipants"
-                      type="number"
-                      min="1"
-                      value={totalParticipants}
-                      onChange={(e) => setTotalParticipants(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="form-row">
-                  <div className="field">
-                    <label htmlFor="eligibilityCriteria">Eligibility criteria</label>
-                    <input
-                      id="eligibilityCriteria"
-                      type="text"
-                      value={eligibilityCriteria}
-                      onChange={(e) => setEligibilityCriteria(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="experienceTarget">Experience target</label>
-                    <input
-                      id="experienceTarget"
-                      type="text"
-                      value={experienceTarget}
-                      onChange={(e) => setExperienceTarget(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="form-row">
-                  <div className="field">
-                    <label htmlFor="minAge">Minimum age</label>
-                    <input
-                      id="minAge"
-                      type="number"
-                      min="16"
-                      max="100"
-                      value={minAge}
-                      onChange={(e) => setMinAge(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="maxAge">Maximum age</label>
-                    <input
-                      id="maxAge"
-                      type="number"
-                      min="16"
-                      max="100"
-                      value={maxAge}
-                      onChange={(e) => setMaxAge(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="studyLocation">Preferred location</label>
-                    <select
-                      id="studyLocation"
-                      value={studyLocation}
-                      onChange={(e) => setStudyLocation(e.target.value)}
-                    >
-                      <option>Any</option>
-                      <option>London</option>
-                      <option>Newcastle</option>
-                      <option>Manchester</option>
-                      <option>Durham</option>
-                    </select>
-                  </div>
-                </div>
-
-                <button className="btn primary" type="submit">
-                  Publish Study
-                </button>
-              </form>
-            </div>
-          </section>
-        )}
-
-        {/* APPLICANTS TAB */}
-        {activeTab === 'applicants' && (
-          <section>
-            <h2>Applicants</h2>
-
-            <div className="box">
-              <p className="small-note">
-                Search applicants and filter by location or eligibility.
-              </p>
-
-              <div className="filters">
-                <input
-                  type="search"
-                  placeholder="Search by name"
-                  value={searchBox}
-                  onChange={(e) => setSearchBox(e.target.value)}
-                />
-
-                <select
-                  aria-label="Filter by location"
-                  value={locationFilter}
-                  onChange={(e) => setLocationFilter(e.target.value)}
-                >
-                  <option value="Any">All locations</option>
-                  <option>London</option>
-                  <option>Newcastle</option>
-                  <option>Manchester</option>
-                  <option>Durham</option>
-                </select>
-
-                <select
-                  aria-label="Filter by eligibility"
-                  value={eligibilityFilter}
-                  onChange={(e) => setEligibilityFilter(e.target.value)}
-                >
-                  <option value="All">All applicants</option>
-                  <option value="Eligible">Meets criteria</option>
-                  <option value="Ineligible">Does not meet criteria</option>
-                </select>
               </div>
 
-              {filteredApplicants.length > 0 ? (
-                <div className="table-wrap">
-                  <table className="proto-table">
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>Age</th>
-                        <th>Location</th>
-                        <th>Availability</th>
-                        <th>Eligibility</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredApplicants.map((person) => {
-                        const eligible = isEligible(person);
-                        const chosen = selectedIds.includes(person.id);
-                        return (
-                          <tr key={person.id}>
-                            <td>{person.name}</td>
-                            <td>{person.age}</td>
-                            <td>{person.location}</td>
-                            <td>{person.availability}</td>
-                            <td>
-                              <span className={`status ${eligible ? 'good' : 'bad'}`}>
-                                {eligible ? 'Meets criteria' : 'Does not meet criteria'}
-                              </span>
-                            </td>
-                            <td>
-                              <button
-                                className="btn"
-                                style={{ marginRight: '6px' }}
-                                onClick={() => setOpenApplicant(person)}
-                              >
-                                View
-                              </button>
-                              {chosen && <span className="small-note">Selected</span>}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="empty">No applicants match your search.</p>
-              )}
-            </div>
+              <p className="muted">
+                {isEligible(openApplicant)
+                  ? 'This applicant meets the criteria currently configured for the study.'
+                  : 'This applicant does not meet one or more criteria currently configured for the study.'}
+              </p>
 
-            {openApplicant && (
-              <div className="box">
-                <h3>Applicant profile</h3>
-                <div className="profile-grid">
-                  <div>
-                    <p>
-                      <strong>Name:</strong> {openApplicant.name}
-                    </p>
-                    <p>
-                      <strong>Age:</strong> {openApplicant.age}
-                    </p>
-                    <p>
-                      <strong>Location:</strong> {openApplicant.location}
-                    </p>
-                  </div>
-                  <div>
-                    <p>
-                      <strong>Availability:</strong> {openApplicant.availability}
-                    </p>
-                    <p>
-                      <strong>Experience:</strong> {openApplicant.experience}
-                    </p>
-                    <p>
-                      <strong>Eligibility:</strong>{' '}
-                      {isEligible(openApplicant) ? 'Meets criteria' : 'Does not meet criteria'}
-                    </p>
-                  </div>
-                </div>
-
-                <p className="small-note">
-                  {isEligible(openApplicant)
-                    ? 'This applicant meets the criteria currently configured for the study.'
-                    : 'This applicant does not meet one or more criteria currently configured for the study.'}
-                </p>
-
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button
+                  type="button"
                   className="btn primary"
-                  style={{ marginRight: '8px' }}
                   onClick={() => toggleSelected(openApplicant.id)}
                 >
                   {selectedIds.includes(openApplicant.id)
                     ? 'Remove from selected'
                     : 'Select applicant'}
                 </button>
-                <button className="btn" onClick={() => setOpenApplicant(null)}>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => setOpenApplicant(null)}
+                >
                   Close profile
                 </button>
               </div>
-            )}
-          </section>
-        )}
-
-        {/* SELECTED PARTICIPANTS TAB */}
-        {activeTab === 'selected' && (
-          <section>
-            <h2>Selected participants</h2>
-
-            <div className="box">
-              <p className="small-note">
-                Participants selected for allocation on this study.
-              </p>
-
-              {selectedPeople.length > 0 ? (
-                <div className="table-wrap">
-                  <table className="proto-table">
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>Age</th>
-                        <th>Location</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selectedPeople.map((person) => (
-                        <tr key={person.id}>
-                          <td>{person.name}</td>
-                          <td>{person.age}</td>
-                          <td>{person.location}</td>
-                          <td>
-                            <button
-                              className="btn"
-                              onClick={() => toggleSelected(person.id)}
-                            >
-                              Remove
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="empty">No participants have been selected yet.</p>
-              )}
             </div>
-          </section>
-        )}
-      </main>
+          )}
+        </section>
+      )}
 
-      <footer className="app-footer">
-        Research recruitment portal — researcher workspace.
-      </footer>
-    </div>
+      {/* SELECTED PARTICIPANTS TAB */}
+      {activeTab === 'selected' && (
+        <section>
+          <div className="panel">
+            <p className="eyebrow">ALLOCATION</p>
+            <h2>Selected participants</h2>
+            <p className="muted">
+              Participants selected for allocation on this study.
+            </p>
+
+            {selectedPeople.length > 0 ? (
+              <div className="table-wrap">
+                <table className="proto-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Age</th>
+                      <th>Location</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedPeople.map((person) => (
+                      <tr key={person.id}>
+                        <td>{person.name}</td>
+                        <td>{person.age}</td>
+                        <td>{person.location}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            onClick={() => toggleSelected(person.id)}
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="muted">No participants have been selected yet.</p>
+            )}
+          </div>
+        </section>
+      )}
+    </>
   );
 }

@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
-const API_BASE = 'http://127.0.0.1:8000/api';
-
 export default function Login() {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
@@ -14,8 +12,9 @@ export default function Login() {
         setError('');
 
         try {
-            const response = await fetch('http://127.0.0.1:8000/api/login/', {
+            const response = await fetch('/api/login/', {
                 method: 'POST',
+                credentials: 'include',
                 headers: {
                     'Content-Type': 'application/json',
                 },
@@ -26,10 +25,15 @@ export default function Login() {
             const userRole = (data.role || '').toLowerCase();
 
             if (response.ok) {
-                localStorage.setItem('token', data.token);
+                if (data.token) {
+                    localStorage.setItem('token', data.token);
+                } else {
+                    localStorage.removeItem('token');
+                }
                 localStorage.setItem('role', userRole);
                 localStorage.setItem('username', username);
                 localStorage.setItem('is_approved', String(Boolean(data.is_approved)));
+                window.dispatchEvent(new Event('auth-changed')); 
 
                 if (userRole === 'researcher') {
                     navigate('/researcher-dashboard');
@@ -49,70 +53,58 @@ export default function Login() {
     };
 
     return (
-    <div>
-      <header className="app-header">
+    <>
+      <div className="page-heading">
         <div>
-          <h1>Research Participant App</h1>
-          <p>Sign in to access your workspace.</p>
+          <p className="eyebrow">ACCOUNT ACCESS</p>
+          <h1>Login</h1>
+          <p className="muted">Sign in to access your workspace.</p>
         </div>
-      </header>
+      </div>
 
-      <main className="app-main">
-        <h2>Login</h2>
+      {error && (
+        <div className="alert" role="alert">
+          {error}
+        </div>
+      )}
 
-        {error && (
-          <div className="banner bad" role="alert">
-            {error}
+      <div className="panel form-panel" style={{ maxWidth: '520px' }}>
+        <h2>Login to Portal</h2>
+        <p className="muted">Enter your username and password to continue.</p>
+
+        <form onSubmit={handleLogin}>
+          <div className="field">
+            <label htmlFor="loginUsername">Username</label>
+            <input
+              id="loginUsername"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+            />
           </div>
-        )}
 
-        <div className="box" style={{ maxWidth: '520px' }}>
-          <h3>Login to Portal</h3>
-          <p className="small-note">
-            Enter your username and password to continue.
-          </p>
+          <div className="field">
+            <label htmlFor="loginPassword">Password</label>
+            <input
+              id="loginPassword"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
 
-          <form onSubmit={handleLogin}>
-            <div className="form-row">
-              <div className="field">
-                <label htmlFor="loginUsername">Username</label>
-                <input
-                  id="loginUsername"
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
+          <button className="btn primary" type="submit">
+            Login
+          </button>
+        </form>
 
-            <div className="form-row">
-              <div className="field">
-                <label htmlFor="loginPassword">Password</label>
-                <input
-                  id="loginPassword"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <button className="btn primary" type="submit">
-              Login
-            </button>
-          </form>
-
-          <p className="small-note" style={{ marginTop: '14px' }}>
-            <Link to="/forgot-password">Forgot password?</Link>
-          </p>
-        </div>
-      </main>
-
-      <footer className="app-footer">
-        Research recruitment portal – sign in.
-      </footer>
-    </div>
+        <p className="muted" style={{ marginTop: '14px' }}>
+          <Link to="/forgot-password">Forgot password?</Link> ·{' '}
+          <Link to="/register">Register</Link>
+        </p>
+      </div>
+    </>
   );
 }

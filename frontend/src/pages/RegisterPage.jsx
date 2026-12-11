@@ -51,102 +51,88 @@ export default function RegisterPage() {
     };
     
     return (
-    <div>
-      <header className="app-header">
+    <>
+      <div className="page-heading">
         <div>
-          <h1>Research Participant App</h1>
-          <p>Create an account – register as a participant or researcher.</p>
+          <p className="eyebrow">ACCOUNT REGISTRATION</p>
+          <h1>Create an account</h1>
+          <p className="muted">Register as a participant or researcher.</p>
         </div>
-      </header>
+      </div>
 
-      <main className="app-main">
-        <h2>Create an account</h2>
-
-        {message && (
-          <div className="banner good" role="status">
-            {message}
-          </div>
-        )}
-        {error && (
-          <div className="banner bad" role="alert">
-            {error}
-          </div>
-        )}
-
-        <div className="box" style={{ maxWidth: '520px' }}>
-          <h3>Account registration</h3>
-          <p className="small-note">
-            Complete the details below. Researcher accounts may require admin approval before full access.
-          </p>
-
-          <form onSubmit={handleRegister}>
-            <div className="form-row">
-              <div className="field">
-                <label htmlFor="registerUsername">Username</label>
-                <input
-                  id="registerUsername"
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="form-row">
-              <div className="field">
-                <label htmlFor="registerEmail">Email address</label>
-                <input
-                  id="registerEmail"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="form-row">
-              <div className="field">
-                <label htmlFor="registerPassword">Password</label>
-                <input
-                  id="registerPassword"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="form-row">
-              <div className="field">
-                <label htmlFor="registerRole">Account role</label>
-                <select
-                  id="registerRole"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                >
-                  <option value="participant">Participant</option>
-                  <option value="researcher">Researcher</option>
-                </select>
-              </div>
-            </div>
-
-            <button className="btn primary" type="submit">
-              Register
-            </button>
-          </form>
-
-          <p className="small-note" style={{ marginTop: '14px' }}>
-            Already have an account? <Link to="/login">Log in here</Link>
-          </p>
+      {message && (
+        <div className="alert" role="status">
+          {message}
         </div>
-      </main>
+      )}
+      {error && (
+        <div className="alert" role="alert">
+          {error}
+        </div>
+      )}
 
-      <footer className="app-footer">
-        Research recruitment portal – account registration.
-      </footer>
-    </div>
+      <div className="panel form-panel" style={{ maxWidth: '520px' }}>
+        <h2>Account registration</h2>
+        <p className="muted">
+          Complete the details below. Researcher accounts may require admin approval before full
+          access.
+        </p>
+
+        <form onSubmit={handleRegister}>
+          <div className="field">
+            <label htmlFor="registerUsername">Username</label>
+            <input
+              id="registerUsername"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="registerEmail">Email address</label>
+            <input
+              id="registerEmail"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="registerPassword">Password</label>
+            <input
+              id="registerPassword"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="registerRole">Account role</label>
+            <select
+              id="registerRole"
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+            >
+              <option value="participant">Participant</option>
+              <option value="researcher">Researcher</option>
+            </select>
+          </div>
+
+          <button className="btn primary" type="submit">
+            Register
+          </button>
+        </form>
+
+        <p className="muted" style={{ marginTop: '14px' }}>
+          Already have an account? <Link to="/login">Log in here</Link>
+        </p>
+      </div>
+    </>
   );
 }
