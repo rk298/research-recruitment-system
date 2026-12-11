@@ -9,13 +9,13 @@ Keep both command windows open.
 
 If Windows blocks start.bat:
 
-Right click start.bat.
+1.Right click start.bat.
 
-Select Properties.
+2.Select Properties.
 
-Check that the file is trusted.
+3.Check that the file is trusted.
 
-Select Unblock, if available.
+4.Select Unblock, if available.
 
-Click Apply then click OK.
+5.Click Apply then click OK.
 Run start.bat again.
