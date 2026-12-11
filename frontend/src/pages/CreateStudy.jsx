@@ -90,12 +90,17 @@ export default function CreateStudy() {
     </div>;
   }
 
+  const canCreate =
+    Boolean(localStorage.getItem('token')) &&
+    (localStorage.getItem('role') || '').toLowerCase() === 'researcher' &&
+    localStorage.getItem('is_approved') === 'true';
+
   const errorCount = Object.keys(errors).filter((key) => errors[key]).length;
   return <>
     <div className="page-heading"><div><p className="eyebrow">STUDY MANAGEMENT</p><h1>Create study</h1><p className="muted">Enter your study requirements, participant targets and first session.</p></div></div>
     <form className="panel form-panel" noValidate onSubmit={submit}>
       <p className="required-note"><span aria-hidden="true">*</span> Required fields</p>
-      {!mock && <p className="notice">This study and its session will be saved to Django. You must be signed in as a researcher.</p>}
+      {!mock && !canCreate && <p className="notice">This study and its session will be saved to Django. You must be signed in as a researcher.</p>}
       {errorCount > 0 && <div ref={summaryRef} tabIndex="-1" role="alert" className="alert error-summary"><strong>Check the form</strong><p>{errorCount} {errorCount === 1 ? 'field needs' : 'fields need'} attention before this study can be created.</p></div>}
       <ApiErrorMessage error={apiError} title="Study not created" />
       {field('title', 'Study title', {placeholder: 'e.g. Digital Learning Experience', maxLength: 120})}

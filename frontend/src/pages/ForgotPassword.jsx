@@ -33,63 +33,54 @@ export default function ForgotPassword() {
     };
 
     return (
-    <div>
-      <header className="app-header">
+    <>
+      <div className="page-heading">
         <div>
-          <h1>Research Participant App</h1>
-          <p>Account recovery – request a password reset link.</p>
+          <p className="eyebrow">ACCOUNT RECOVERY</p>
+          <h1>Forgot password</h1>
+          <p className="muted">Request a password reset link for your account.</p>
         </div>
-      </header>
+      </div>
 
-      <main className="app-main">
-        <h2>Forgot password</h2>
-
-        {message && (
-          <div className="banner good" role="status">
-            {message}
-          </div>
-        )}
-        {error && (
-          <div className="banner bad" role="alert">
-            {error}
-          </div>
-        )}
-
-        <div className="box" style={{ maxWidth: '520px' }}>
-          <h3>Reset your password</h3>
-          <p className="small-note">
-            Enter your account email address below and we will send instructions to reset your
-            password.
-          </p>
-
-          <form onSubmit={handlePasswordResetRequest}>
-            <div className="form-row">
-              <div className="field">
-                <label htmlFor="resetEmail">Email address</label>
-                <input
-                  id="resetEmail"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <button className="btn primary" type="submit">
-              Send Reset Link
-            </button>
-          </form>
-
-          <p className="small-note" style={{ marginTop: '14px' }}>
-            <Link to="/login">Back to Login</Link>
-          </p>
+      {message && (
+        <div className="alert" role="status">
+          {message}
         </div>
-      </main>
+      )}
+      {error && (
+        <div className="alert" role="alert">
+          {error}
+        </div>
+      )}
 
-      <footer className="app-footer">
-        Research recruitment portal – account recovery.
-      </footer>
-    </div>
+      <div className="panel form-panel" style={{ maxWidth: '520px' }}>
+        <h2>Reset your password</h2>
+        <p className="muted">
+          Enter your account email address below and we will send instructions to reset your
+          password.
+        </p>
+
+        <form onSubmit={handlePasswordResetRequest}>
+          <div className="field">
+            <label htmlFor="resetEmail">Email address</label>
+            <input
+              id="resetEmail"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+
+          <button className="btn primary" type="submit">
+            Send Reset Link
+          </button>
+        </form>
+
+        <p className="muted" style={{ marginTop: '14px' }}>
+          <Link to="/login">Back to Login</Link>
+        </p>
+      </div>
+    </>
   );
 }

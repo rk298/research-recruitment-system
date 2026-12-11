@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import RegisterPage from './pages/RegisterPage';
@@ -24,31 +24,19 @@ import StudyDetails from './pages/StudyDetails';
 
 // Placeholder compinents for other views until we build them out 
 function HomeDashboard() {
-  return (
-    <div>
-      <header className="app-header">
-        <div>
-          <h1>Research Participant App</h1>
-          <p>Research recruitment portal – access studies, availability, and approvals.</p>
-        </div>
-      </header>
+  const token = localStorage.getItem('token');
+  const role = (localStorage.getItem('role') || '').toLowerCase();
 
-      <main className="app-main">
-        <h2>Home</h2>
-        <div className="box">
-          <h3>Welcome</h3>
-          <p className="small-note">
-            Use the navigation bar to manage your availability, view studies, or oversee
-            administrative approvals.
-          </p>
-        </div>
-      </main>
-
-      <footer className="app-footer">
-        Research recruitment portal.
-      </footer>
-    </div>
-  );
+  if (!token) {
+    return <Login />;
+  }
+  if (role === 'researcher') {
+    return <Navigate to="/researcher-dashboard" replace />;
+  }
+  if (role === 'participant') {
+    return <Navigate to="/participant-dashboard" replace />;
+  }
+  return <Dashboard />;
 }
 
 export default function App() {
@@ -57,10 +45,9 @@ export default function App() {
       <Sessiontimeout timeoutMinutes={15} />
       <Layout>
         <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/portal-home" element={<HomeDashboard />} />
+          <Route path="/" element={<HomeDashboard />} />
+          <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/studies" element={<Studies />} />
-          <Route path="/studies/new" element={<CreateStudy />} />
           <Route path="/studies/:id" element={<StudyDetails />} />
           <Route path="/studies/:id/results" element={<MatchingResults />} />
           <Route path="/applicants" element={<Applicants />} />
