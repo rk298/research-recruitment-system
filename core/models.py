@@ -173,7 +173,6 @@ class Consent(models.Model):
     def __str__(self):
         state = 'active' if self.is_active else 'withdrawn'
         return f"Consent {self.participant.name} -> {self.study.title} ({state})"
-        return f'Allocation {self.allocation_id} - {self.participant.name} -> Session{self.session_id}'
 
 
 class MatchingRun(models.Model):

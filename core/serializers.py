@@ -1,4 +1,6 @@
 from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -24,6 +26,13 @@ class RegisterSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ('id', 'username', 'email', 'password', 'role')
+
+    def validate_password(self, value):
+        try:
+            validate_password(value, user=self.instance)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(list(exc.messages))
+        return value
 
     def create(self, validated_data):
         role = validated_data.get('role', User.Role.PARTICIPANT)
@@ -146,6 +155,19 @@ class ParticipantSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['participant_id', 'user']
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        is_owner = bool(user and instance.user_id == user.id)
+        is_admin = bool(user and (user.is_staff or getattr(user, 'role', None) == 'admin'))
+        if not (is_owner or is_admin):
+            data.pop('email', None)
+            data['name'] = f"Participant {instance.participant_id}"
+            data['accessibility_needs'] = 'Provided' if instance.accessibility_needs else 'None'
+        return data
+    
+
 
 class AvailabilitySerializer(serializers.ModelSerializer):
     class Meta:
@@ -184,7 +206,7 @@ class AvailabilitySerializer(serializers.ModelSerializer):
         return attrs
 
 class ApplicationSerializer(serializers.ModelSerializer):
-    participant_name = serializers.CharField(source='participant.name', read_only=True)
+    participant_name = serializers.SerializerMethodField(read_only=True)
     study_title = serializers.CharField(source='study.title', read_only=True)
 
     class Meta:
@@ -194,6 +216,13 @@ class ApplicationSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             'participant': {'required': False},
         }
+
+    def get_participant_name(self, obj):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user and (user.is_staff or getattr(user, 'role', None) == 'admin'):
+            return getattr(obj.participant, 'name', None)
+        return f"Participant {obj.participant.participant_id}" if obj.participant else None
 
 
     def validate_eligibility_answers(self, value):
@@ -205,7 +234,7 @@ class ApplicationSerializer(serializers.ModelSerializer):
 
 
 class AllocationSerializer(serializers.ModelSerializer):
-    participant_name = serializers.CharField(source='participant.name', read_only=True)
+    participant_name = serializers.SerializerMethodField(read_only=True)
     participant_level = serializers.CharField(source='participant.level', read_only=True)
     session_starts_at = serializers.DateTimeField(source='session.starts_at', read_only=True)
     session_ends_at = serializers.DateTimeField(source='session.ends_at', read_only=True)
@@ -224,6 +253,13 @@ class AllocationSerializer(serializers.ModelSerializer):
             'session_ends_at',
             'replaces',
         ]
+
+    def get_participant_name(self, obj):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user and (user.is_staff or getattr(user, 'role', None) == 'admin'):
+            return getattr(obj.participant, 'name', None)
+        return f"Participant {obj.participant.participant_id}" if obj.participant else None
 
 
 class MatchingRunSerializer(serializers.ModelSerializer):

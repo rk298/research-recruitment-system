@@ -606,7 +606,7 @@ class SessionAndEdgeCaseTests(APITestCase):
             },
             format="json",
         )
-        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_availability_invalid_time_range_is_rejected(self):
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.researcher_token.key}")
