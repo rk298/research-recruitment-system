@@ -1,10 +1,15 @@
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import authenticate, get_user_model, logout
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import generics, permissions, status, viewsets
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from rest_framework import generics, permissions, status, viewsets, exceptions
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
@@ -12,6 +17,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from datetime import timedelta
 
 from .matching import (
     MatchingValidationError,
@@ -49,10 +55,18 @@ from .serializers import (
 
 NOT_OWNER = "You do not own this record."
 User = get_user_model()
-AUTHENTICATION_CLASSES = [TokenAuthentication, SessionAuthentication]
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_SECONDS = 900
 
+class ExpiringTokenAuthentication(TokenAuthentication):
+    TOKEN_TTL = timedelta(hours=24) 
+    def authenticate_credentials(self, key):
+        user, token = super().authenticate_credentials(key)
+        if token.created < timezone.now() - self.TOKEN_TTL:
+            token.delete()
+            raise exceptions.AuthenticationFailed('Token has expired.')
+        return (user, token)
+AUTHENTICATION_CLASSES = [ExpiringTokenAuthentication, SessionAuthentication]
 
 def participant_of(request):
     """The Participant profile of whoever is logged in, or None."""
@@ -77,6 +91,19 @@ class IsAdminUserRole(permissions.BasePermission):
             request.user.is_authenticated
             and request.user.role == User.Role.ADMIN
         )
+
+
+class IsApprovedResearcherOrParticipant(permissions.BasePermission):
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if (
+            getattr(user, 'role', None) == User.Role.RESEARCHER
+            and not getattr(user, 'is_approved', False)
+        ):
+            return False
+        return True
 
 
 class PendingResearchersListview(generics.ListAPIView):
@@ -114,7 +141,7 @@ class StudyViewSet(viewsets.ModelViewSet):
     queryset = Study.objects.all().order_by('-created_at')
     serializer_class = StudySerializer
     authentication_classes = AUTHENTICATION_CLASSES
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsApprovedResearcherOrParticipant]
 
     def get_queryset(self):
         qs = Study.objects.all().order_by('-created_at')
@@ -285,9 +312,7 @@ class ParticipantViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         if self.request.method in permissions.SAFE_METHODS:
-            return Participant.objects.filter(
-                Q(user=user) | Q(applications__study__researcher=user)
-            ).distinct().order_by('participant_id')
+            return Participant.objects.filter(Q(user=user) | Q(applications__study__researcher=user)).distinct().order_by('participant_id')
         return Participant.objects.filter(user=user).order_by('participant_id')
 
     def perform_create(self, serializer):
@@ -313,20 +338,23 @@ class AvailabilityViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-      queryset = Availability.objects.all().order_by('availability_id')
-      user = self.request.user
-      if getattr(user, 'is_staff', False) or getattr(user, 'role', None) == 'admin':
-          return queryset
-      if participant_of(self.request) is not None:
-          return queryset.filter(participant__user=user)
-      if getattr(user, 'role', None) == 'researcher':
-          if self.action == 'list':
-              return queryset.filter(
-                  participant__applications__study__researcher=user
-              ).distinct()
-          return queryset
-      return queryset.none()
-    
+        queryset = Availability.objects.all().order_by('availability_id')
+        user = self.request.user
+        if getattr(user, 'is_staff', False) or getattr(user, 'role', None) == 'admin':
+            return queryset
+        if participant_of(self.request) is not None:
+            return queryset.filter(participant__user=user)
+        if getattr(user, 'role', None) == 'researcher':
+            if self.action == 'list':
+                return queryset.filter(
+                    participant__applications__study__researcher=user
+                ).distinct()
+            return queryset
+            return queryset.filter(
+                participant__applications__study__researcher=user
+            ).distinct()
+        return queryset.none()
+
     def perform_create(self, serializer):
         p = participant_of(self.request)
         if p is not None:
@@ -475,7 +503,7 @@ class ApplicationViewSet(viewsets.ModelViewSet):
             self.get_serializer(application).data,
             status=status.HTTP_201_CREATED,
         )
-    
+
     def perform_update(self, serializer):
         app = serializer.instance
         if app.participant.user != self.request.user and app.study.researcher != self.request.user:
@@ -592,29 +620,9 @@ class AllocationViewSet(viewsets.ModelViewSet):
 
 class RegisterView(APIView):
     def post(self, request):
-        username = request.data.get('username')
-        email = request.data.get('email', '')
-        password = request.data.get('password')
-        role = request.data.get('role', User.Role.PARTICIPANT)
-
-        if not username or not password:
-            return Response(
-                {'error': 'Username and password are required.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if User.objects.filter(username=username).exists():
-            return Response(
-                {'error': 'Username already exists.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        user = User.objects.create_user(
-            username=username,
-            email=email,
-            password=password,
-            role=role,
-            is_approved=role == User.Role.PARTICIPANT,
-        )
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
         return Response(
             {'message': 'User registered successfully!', 'user_id': user.pk},
             status=status.HTTP_201_CREATED,
@@ -660,3 +668,56 @@ class LoginView(APIView):
             {'error': 'Invalid credentials'},
             status=status.HTTP_400_BAD_REQUEST,
         )
+
+
+class PasswordResetView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        email = (request.data.get('email') or '').strip().lower()
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
+        if user:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+        return Response({
+            'message': 'If an account with that email exists, a password reset link has been sent.',
+        })
+
+
+class PasswordResetConfirmView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        uidb64 = request.data.get('uid', '')
+        token = request.data.get('token', '')
+        new_password = request.data.get('new_password', '')
+
+        try:
+            uid = force_str(urlsafe_base64_decode(uidb64))
+            user = User.objects.get(pk=uid)
+        except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+            return Response({'error': 'Invalid reset link.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not default_token_generator.check_token(user, token):
+            return Response({'error': 'Invalid or expired token.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            return Response({'new_password': list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(new_password)
+        user.save()
+        Token.objects.filter(user=user).delete()
+        return Response({'message': 'Password has been reset successfully.'}, status=status.HTTP_200_OK)
+
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if hasattr(request.user, 'auth_token'):
+            request.user.auth_token.delete()
+        logout(request)
+        return Response({'message': 'Logged out successfully.'}, status=status.HTTP_200_OK)
+

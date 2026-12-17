@@ -85,7 +85,7 @@ function useLiveData() {
         } else {
           setRawStudies([]);
           if (isResearcherOrAdmin) {
-            setError(studyResult.reason.message);
+            setError(studyResult.reason.message);G
           }
         }
 
